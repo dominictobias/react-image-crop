@@ -87,6 +87,8 @@ export interface ReactCropProps {
   ruleOfThirds?: boolean
   /** Inline styles object to be passed to the `ReactCrop` element. */
   style?: React.CSSProperties
+  /** Uniform visual scale of the container, used to keep crop coordinates in layout pixels. Defaults to 1. */
+  zoom?: number
 }
 
 export interface ReactCropState {
@@ -121,6 +123,11 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     return document
   }
 
+  private get parentZoom() {
+    const { zoom = 1 } = this.props
+    return Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+  }
+
   docMoveBound = false
   mouseDownOnCrop = false
   dragStarted = false
@@ -153,7 +160,8 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       return { x: 0, y: 0, width: 0, height: 0 }
     }
     const { x, y, width, height } = el.getBoundingClientRect()
-    return { x, y, width, height }
+    const zoom = this.parentZoom
+    return { x: x / zoom, y: y / zoom, width: width / zoom, height: height / zoom }
   }
 
   componentDidUpdate(prevProps: ReactCropProps) {
@@ -224,15 +232,18 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
 
     const ord = (e.target as HTMLElement).dataset.ord as Ords
     const isResize = Boolean(ord)
-    let startClientX = e.clientX
-    let startClientY = e.clientY
+    const zoom = this.parentZoom
+    const clientX = e.clientX / zoom
+    const clientY = e.clientY / zoom
+    let startClientX = clientX
+    let startClientY = clientY
     let startCropX = pixelCrop.x
     let startCropY = pixelCrop.y
 
     // Set the starting coords to the opposite corner.
     if (ord) {
-      const relativeX = e.clientX - box.x
-      const relativeY = e.clientY - box.y
+      const relativeX = clientX - box.x
+      const relativeY = clientY - box.y
       let fromCornerX = 0
       let fromCornerY = 0
 
@@ -267,8 +278,8 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       startClientY,
       startCropX,
       startCropY,
-      clientX: e.clientX,
-      clientY: e.clientY,
+      clientX,
+      clientY,
       isResize,
       ord,
     }
@@ -293,8 +304,11 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     // Focus for detecting keypress.
     ;(this.componentRef.current as HTMLDivElement).focus({ preventScroll: true })
 
-    const cropX = e.clientX - box.x
-    const cropY = e.clientY - box.y
+    const zoom = this.parentZoom
+    const clientX = e.clientX / zoom
+    const clientY = e.clientY / zoom
+    const cropX = clientX - box.x
+    const cropY = clientY - box.y
     const nextCrop: PixelCrop = {
       unit: 'px',
       x: cropX,
@@ -304,12 +318,12 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
 
     this.evData = {
-      startClientX: e.clientX,
-      startClientY: e.clientY,
+      startClientX: clientX,
+      startClientY: clientY,
       startCropX: cropX,
       startCropY: cropY,
-      clientX: e.clientX,
-      clientY: e.clientY,
+      clientX,
+      clientY,
       isResize: true,
     }
 
@@ -341,8 +355,9 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     // Update pointer position.
     const { evData } = this
 
-    evData.clientX = e.clientX
-    evData.clientY = e.clientY
+    const zoom = this.parentZoom
+    evData.clientX = e.clientX / zoom
+    evData.clientY = e.clientY / zoom
 
     let nextCrop
 
