@@ -115,14 +115,14 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     },
   }
 
-  get document() {
+  protected get document() {
     return document
   }
 
-  docMoveBound = false
-  mouseDownOnCrop = false
-  dragStarted = false
-  evData: EVData = {
+  private docMoveBound = false
+  private mouseDownOnCrop = false
+  private dragStarted = false
+  private evData: EVData = {
     anchorX: 0,
     anchorY: 0,
     offsetX: 0,
@@ -130,11 +130,9 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     isResize: true,
   }
 
-  componentRef = createRef<HTMLDivElement>()
-  mediaRef = createRef<HTMLDivElement>()
-  resizeObserver?: ResizeObserver
-  initChangeCalled = false
-  instanceId = `rc-${instanceCount++}`
+  private componentRef = createRef<HTMLDivElement>()
+  private mediaRef = createRef<HTMLDivElement>()
+  private instanceId = `rc-${instanceCount++}`
 
   state: ReactCropState = {
     cropIsActive: false,
@@ -143,7 +141,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
 
   // We unfortunately get the bounding box every time as x+y changes
   // due to scrolling.
-  getBox(): Rectangle {
+  private getBox(): Rectangle {
     const el = this.mediaRef.current
     if (!el) {
       return { x: 0, y: 0, width: 0, height: 0 }
@@ -166,13 +164,10 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
   }
 
   componentWillUnmount() {
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect()
-    }
     this.unbindDocMove()
   }
 
-  bindDocMove() {
+  private bindDocMove() {
     if (this.docMoveBound) {
       return
     }
@@ -184,7 +179,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.docMoveBound = true
   }
 
-  unbindDocMove() {
+  private unbindDocMove() {
     if (!this.docMoveBound) {
       return
     }
@@ -196,7 +191,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.docMoveBound = false
   }
 
-  onCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  private onCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const { crop, disabled } = this.props
     const box = this.getBox()
 
@@ -235,7 +230,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.setState({ cropIsActive: true })
   }
 
-  onComponentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  private onComponentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const { crop, disabled, locked, keepSelection, onChange } = this.props
     const box = this.getBox()
 
@@ -276,7 +271,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.setState({ cropIsActive: true, newCropIsBeingDrawn: true })
   }
 
-  onDocPointerMove = (e: PointerEvent) => {
+  private onDocPointerMove = (e: PointerEvent) => {
     const { crop, disabled, onChange, onDragStart } = this.props
     const box = this.getBox()
 
@@ -312,7 +307,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  private onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const { crop, disabled, onChange, onComplete } = this.props
 
     if (disabled) {
@@ -365,7 +360,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  onHandlerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, ord: Ords) => {
+  private onHandlerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, ord: Ords) => {
     const {
       aspect = 0,
       crop,
@@ -420,7 +415,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  onDocPointerDone = (e: PointerEvent) => {
+  private onDocPointerDone = (e: PointerEvent) => {
     const { crop, disabled, onComplete, onDragEnd } = this.props
     const box = this.getBox()
 
@@ -441,12 +436,12 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  onDragFocus = (/*e: React.FocusEvent<HTMLDivElement, Element>*/) => {
+  private onDragFocus = (/*e: React.FocusEvent<HTMLDivElement, Element>*/) => {
     // Fixes #491
     this.componentRef.current?.scrollTo(0, 0)
   }
 
-  getCropStyle() {
+  private getCropStyle() {
     const { crop } = this.props
 
     if (!crop) {
@@ -461,7 +456,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  dragCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
+  private dragCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
     return {
       ...crop,
       x: clamp(point.x, 0, box.width - crop.width),
@@ -469,7 +464,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  resizeCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
+  private resizeCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
     const { evData } = this
     const { aspect, minWidth, minHeight, maxWidth, maxHeight } = this.props
 
@@ -482,7 +477,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     })
   }
 
-  renderCropSelection() {
+  private renderCropSelection() {
     const {
       ariaLabels = ReactCrop.defaultProps.ariaLabels,
       disabled,
@@ -595,7 +590,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     )
   }
 
-  makePixelCrop(box: Rectangle) {
+  private makePixelCrop(box: Rectangle) {
     const crop = { ...defaultCrop, ...(this.props.crop || {}) }
     return convertToPixelCrop(crop, box.width, box.height)
   }
