@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PixelCrop, Ords } from './types'
-import { getCropAnchor, getCropHandle, resizeCropFromAnchor, ResizeOptions } from './utils'
+import { getCropAnchor, getCropHandle, nudgeCropHandle, resizeCropFromAnchor, ResizeOptions } from './utils'
 
 const W = 100
 const H = 100
@@ -37,6 +37,30 @@ describe('getCropAnchor / getCropHandle', () => {
   ])('%s', (ord, anchor, handle) => {
     expect(getCropAnchor(crop, ord)).toEqual({ x: anchor[0], y: anchor[1] })
     expect(getCropHandle(crop, ord)).toEqual({ x: handle[0], y: handle[1] })
+  })
+})
+
+describe('nudgeCropHandle', () => {
+  const crop = rect(10, 20, 30, 40)
+
+  it('moves an edge handle on its own axis', () => {
+    expect(nudgeCropHandle(crop, 'ArrowRight', 1, 'e')).toEqual({ x: 41, y: 60 })
+    expect(nudgeCropHandle(crop, 'ArrowUp', 1, 'n')).toEqual({ x: 40, y: 19 })
+    expect(nudgeCropHandle(crop, 'ArrowUp', 1, 'e')).toEqual({ x: 40, y: 60 })
+    expect(nudgeCropHandle(crop, 'ArrowLeft', 1, 'n')).toEqual({ x: 40, y: 20 })
+  })
+
+  it('moves a corner handle on the arrow axis', () => {
+    expect(nudgeCropHandle(crop, 'ArrowLeft', 1, 'nw')).toEqual({ x: 9, y: 20 })
+    expect(nudgeCropHandle(crop, 'ArrowUp', 1, 'nw')).toEqual({ x: 10, y: 19 })
+    expect(nudgeCropHandle(crop, 'ArrowRight', 1, 'se')).toEqual({ x: 41, y: 60 })
+    expect(nudgeCropHandle(crop, 'ArrowDown', 1, 'se')).toEqual({ x: 40, y: 61 })
+  })
+
+  it('maps a vertical aspect corner nudge onto x', () => {
+    expect(nudgeCropHandle(crop, 'ArrowUp', 1, 'nw', 1)).toEqual({ x: 9, y: 19 })
+    expect(nudgeCropHandle(crop, 'ArrowDown', 1, 'se', 1)).toEqual({ x: 41, y: 61 })
+    expect(nudgeCropHandle(crop, 'ArrowLeft', 1, 'nw', 1)).toEqual({ x: 9, y: 20 })
   })
 })
 

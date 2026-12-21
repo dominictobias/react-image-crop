@@ -134,10 +134,26 @@ describe('ReactCrop keyboard', () => {
     expect(lastCrop()).toEqual(rect(40, 20, 61, 40))
   })
 
-  it('nudges a corner handle diagonally', () => {
-    const { handle, lastCrop } = setup()
-    fireEvent.keyDown(handle('nw'), { key: 'ArrowLeft' })
-    expect(lastCrop()).toEqual(rect(39, 19, 61, 41))
+  it('nudges a corner handle on the arrow axis', () => {
+    const left = setup()
+    fireEvent.keyDown(left.handle('nw'), { key: 'ArrowLeft' })
+    expect(left.lastCrop()).toEqual(rect(39, 20, 61, 40))
+
+    const up = setup()
+    fireEvent.keyDown(up.handle('nw'), { key: 'ArrowUp' })
+    expect(up.lastCrop()).toEqual(rect(40, 19, 60, 41))
+  })
+
+  it('keeps the aspect when nudging a corner', () => {
+    const left = setup({ aspect: 1.5, crop: rect(40, 20, 60, 40) })
+    fireEvent.keyDown(left.handle('nw'), { key: 'ArrowLeft' })
+    expect(left.lastCrop().width / left.lastCrop().height).toBeCloseTo(1.5)
+    expect(left.lastCrop()).toMatchObject({ x: 39, width: 61 })
+
+    const up = setup({ aspect: 1.5, crop: rect(40, 20, 60, 40) })
+    fireEvent.keyDown(up.handle('nw'), { key: 'ArrowUp' })
+    expect(up.lastCrop().width / up.lastCrop().height).toBeCloseTo(1.5)
+    expect(up.lastCrop()).toMatchObject({ x: 39, width: 61 })
   })
 
   it('contains a nudged handle within the container', () => {

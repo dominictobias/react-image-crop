@@ -216,106 +216,25 @@ export function resizeCropFromAnchor(
   }
 }
 
-export function nudgeCrop(pixelCrop: PixelCrop, key: string, offset: number, ord: Ords) {
-  const nextCrop = { ...pixelCrop }
+/**
+ * Moves the `ord` handle by an arrow-key nudge. Edge handles ignore the perpendicular axis.
+ * With an aspect, a vertical corner nudge is mapped onto x because `resizeCropFromAnchor`
+ * takes corner size from `dx`.
+ */
+export function nudgeCropHandle(crop: PixelCrop, key: string, offset: number, ord: Ords, aspect = 0): Point {
+  const handle = getCropHandle(crop, ord)
+  const dx = key === 'ArrowLeft' ? -offset : key === 'ArrowRight' ? offset : 0
+  const dy = key === 'ArrowUp' ? -offset : key === 'ArrowDown' ? offset : 0
+  const movesX = ord !== 'n' && ord !== 's'
+  const movesY = ord !== 'e' && ord !== 'w'
 
-  if (key === 'ArrowLeft') {
-    if (ord === 'nw') {
-      nextCrop.x -= offset
-      nextCrop.y -= offset
-      nextCrop.width += offset
-      nextCrop.height += offset
-    } else if (ord === 'w') {
-      nextCrop.x -= offset
-      nextCrop.width += offset
-    } else if (ord === 'sw') {
-      nextCrop.x -= offset
-      nextCrop.width += offset
-      nextCrop.height += offset
-    } else if (ord === 'ne') {
-      nextCrop.y += offset
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    } else if (ord === 'e') {
-      nextCrop.width -= offset
-    } else if (ord === 'se') {
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    }
-  } else if (key === 'ArrowRight') {
-    if (ord === 'nw') {
-      nextCrop.x += offset
-      nextCrop.y += offset
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    } else if (ord === 'w') {
-      // Niche: Will move right if minWidth hit.
-      nextCrop.x += offset
-      nextCrop.width -= offset
-    } else if (ord === 'sw') {
-      nextCrop.x += offset
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    } else if (ord === 'ne') {
-      nextCrop.y -= offset
-      nextCrop.width += offset
-      nextCrop.height += offset
-    } else if (ord === 'e') {
-      nextCrop.width += offset
-    } else if (ord === 'se') {
-      nextCrop.width += offset
-      nextCrop.height += offset
-    }
+  let x = handle.x + (movesX ? dx : 0)
+  const y = handle.y + (movesY ? dy : 0)
+
+  if (aspect && movesX && movesY && dy && !dx) {
+    const grow = dy * (ord.includes('n') ? -1 : 1)
+    x = handle.x + grow * (ord.includes('w') ? -offset : offset)
   }
 
-  if (key === 'ArrowUp') {
-    if (ord === 'nw') {
-      nextCrop.x -= offset
-      nextCrop.y -= offset
-      nextCrop.width += offset
-      nextCrop.height += offset
-    } else if (ord === 'n') {
-      nextCrop.y -= offset
-      nextCrop.height += offset
-    } else if (ord === 'ne') {
-      nextCrop.y -= offset
-      nextCrop.width += offset
-      nextCrop.height += offset
-    } else if (ord === 'sw') {
-      nextCrop.x += offset
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    } else if (ord === 's') {
-      nextCrop.height -= offset
-    } else if (ord === 'se') {
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    }
-  } else if (key === 'ArrowDown') {
-    if (ord === 'nw') {
-      nextCrop.x += offset
-      nextCrop.y += offset
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    } else if (ord === 'n') {
-      // Niche: Will move down if minHeight hit.
-      nextCrop.y += offset
-      nextCrop.height -= offset
-    } else if (ord === 'ne') {
-      nextCrop.y += offset
-      nextCrop.width -= offset
-      nextCrop.height -= offset
-    } else if (ord === 'sw') {
-      nextCrop.x -= offset
-      nextCrop.width += offset
-      nextCrop.height += offset
-    } else if (ord === 's') {
-      nextCrop.height += offset
-    } else if (ord === 'se') {
-      nextCrop.width += offset
-      nextCrop.height += offset
-    }
-  }
-
-  return nextCrop
+  return { x, y }
 }

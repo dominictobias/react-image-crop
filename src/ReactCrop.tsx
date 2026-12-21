@@ -8,7 +8,7 @@ import {
   areCropsEqual,
   convertToPercentCrop,
   convertToPixelCrop,
-  nudgeCrop,
+  nudgeCropHandle,
   getCropAnchor,
   getCropHandle,
   resizeCropFromAnchor,
@@ -394,10 +394,9 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       : ReactCrop.nudgeStep
 
     const pixelCrop = convertToPixelCrop(crop, box.width, box.height)
-    const nudgedCrop = nudgeCrop(pixelCrop, e.key, offset, ord)
     const nextCrop = resizeCropFromAnchor(
       getCropAnchor(pixelCrop, ord),
-      getCropHandle(nudgedCrop, ord),
+      nudgeCropHandle(pixelCrop, e.key, offset, ord, aspect),
       ord,
       pixelCrop,
       box.width,
