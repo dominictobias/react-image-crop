@@ -3,6 +3,11 @@ export type YOrds = 'n' | 's'
 export type XYOrds = 'nw' | 'ne' | 'se' | 'sw'
 export type Ords = XOrds | YOrds | XYOrds
 
+export interface Point {
+  x: number
+  y: number
+}
+
 export interface Crop {
   x: number
   y: number

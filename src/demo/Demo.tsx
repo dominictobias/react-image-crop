@@ -113,9 +113,8 @@ export function Demo() {
           onChange={(_, percentCrop) => setCrop(percentCrop)}
           onComplete={c => setCompletedCrop(c)}
           aspect={aspect}
-          minWidth={400}
-          minHeight={200}
-          circularCrop
+          // minWidth={400}
+          // minHeight={200}
           ruleOfThirds
         >
           <img
