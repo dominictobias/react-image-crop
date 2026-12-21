@@ -363,7 +363,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
   onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const { crop, disabled, onChange, onComplete } = this.props
 
-    if (disabled) {
+    if (disabled || e.target !== e.currentTarget) {
       return
     }
 
