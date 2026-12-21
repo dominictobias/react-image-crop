@@ -1,6 +1,6 @@
 import React, { PureComponent, createRef } from 'react'
 
-import { Ords, XYOrds, Crop, PixelCrop, PercentCrop } from './types'
+import { Ords, Crop, PixelCrop, PercentCrop, Point } from './types'
 import {
   defaultCrop,
   clamp,
@@ -8,19 +8,21 @@ import {
   areCropsEqual,
   convertToPercentCrop,
   convertToPixelCrop,
-  containCrop,
-  nudgeCrop,
+  nudgeCropHandle,
+  getCropAnchor,
+  getCropHandle,
+  resizeCropFromAnchor,
 } from './utils'
 
 import './ReactCrop.scss'
 
 interface EVData {
-  startClientX: number
-  startClientY: number
-  startCropX: number
-  startCropY: number
-  clientX: number
-  clientY: number
+  /** The crop point that stays fixed during a resize. */
+  anchorX: number
+  anchorY: number
+  /** Pointer offset from the point being dragged (handle when resizing, crop origin when moving). */
+  offsetX: number
+  offsetY: number
   isResize: boolean
   ord?: Ords
 }
@@ -97,10 +99,6 @@ export interface ReactCropState {
 }
 
 export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
-  static xOrds = ['e', 'w']
-  static yOrds = ['n', 's']
-  static xyOrds = ['nw', 'ne', 'se', 'sw']
-
   static nudgeStep = 1
   static nudgeStepMedium = 10
   static nudgeStepLarge = 100
@@ -119,7 +117,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     },
   }
 
-  get document() {
+  protected get document() {
     return document
   }
 
@@ -128,24 +126,20 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     return Number.isFinite(zoom) && zoom > 0 ? zoom : 1
   }
 
-  docMoveBound = false
-  mouseDownOnCrop = false
-  dragStarted = false
-  evData: EVData = {
-    startClientX: 0,
-    startClientY: 0,
-    startCropX: 0,
-    startCropY: 0,
-    clientX: 0,
-    clientY: 0,
+  private docMoveBound = false
+  private mouseDownOnCrop = false
+  private dragStarted = false
+  private evData: EVData = {
+    anchorX: 0,
+    anchorY: 0,
+    offsetX: 0,
+    offsetY: 0,
     isResize: true,
   }
 
-  componentRef = createRef<HTMLDivElement>()
-  mediaRef = createRef<HTMLDivElement>()
-  resizeObserver?: ResizeObserver
-  initChangeCalled = false
-  instanceId = `rc-${instanceCount++}`
+  private componentRef = createRef<HTMLDivElement>()
+  private mediaRef = createRef<HTMLDivElement>()
+  private instanceId = `rc-${instanceCount++}`
 
   state: ReactCropState = {
     cropIsActive: false,
@@ -154,7 +148,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
 
   // We unfortunately get the bounding box every time as x+y changes
   // due to scrolling.
-  getBox(): Rectangle {
+  private getBox(): Rectangle {
     const el = this.mediaRef.current
     if (!el) {
       return { x: 0, y: 0, width: 0, height: 0 }
@@ -178,13 +172,10 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
   }
 
   componentWillUnmount() {
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect()
-    }
     this.unbindDocMove()
   }
 
-  bindDocMove() {
+  private bindDocMove() {
     if (this.docMoveBound) {
       return
     }
@@ -196,7 +187,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.docMoveBound = true
   }
 
-  unbindDocMove() {
+  private unbindDocMove() {
     if (!this.docMoveBound) {
       return
     }
@@ -208,7 +199,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.docMoveBound = false
   }
 
-  onCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  private onCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const { crop, disabled } = this.props
     const box = this.getBox()
 
@@ -230,57 +221,16 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     // Focus for detecting keypress.
     ;(this.componentRef.current as HTMLDivElement).focus({ preventScroll: true })
 
-    const ord = (e.target as HTMLElement).dataset.ord as Ords
-    const isResize = Boolean(ord)
-    const zoom = this.parentZoom
-    const clientX = e.clientX / zoom
-    const clientY = e.clientY / zoom
-    let startClientX = clientX
-    let startClientY = clientY
-    let startCropX = pixelCrop.x
-    let startCropY = pixelCrop.y
-
-    // Set the starting coords to the opposite corner.
-    if (ord) {
-      const relativeX = clientX - box.x
-      const relativeY = clientY - box.y
-      let fromCornerX = 0
-      let fromCornerY = 0
-
-      if (ord === 'ne' || ord == 'e') {
-        fromCornerX = relativeX - (pixelCrop.x + pixelCrop.width)
-        fromCornerY = relativeY - pixelCrop.y
-        startCropX = pixelCrop.x
-        startCropY = pixelCrop.y + pixelCrop.height
-      } else if (ord === 'se' || ord === 's') {
-        fromCornerX = relativeX - (pixelCrop.x + pixelCrop.width)
-        fromCornerY = relativeY - (pixelCrop.y + pixelCrop.height)
-        startCropX = pixelCrop.x
-        startCropY = pixelCrop.y
-      } else if (ord === 'sw' || ord == 'w') {
-        fromCornerX = relativeX - pixelCrop.x
-        fromCornerY = relativeY - (pixelCrop.y + pixelCrop.height)
-        startCropX = pixelCrop.x + pixelCrop.width
-        startCropY = pixelCrop.y
-      } else if (ord === 'nw' || ord == 'n') {
-        fromCornerX = relativeX - pixelCrop.x
-        fromCornerY = relativeY - pixelCrop.y
-        startCropX = pixelCrop.x + pixelCrop.width
-        startCropY = pixelCrop.y + pixelCrop.height
-      }
-
-      startClientX = startCropX + box.x + fromCornerX
-      startClientY = startCropY + box.y + fromCornerY
-    }
+    const ord = (e.target as HTMLElement).dataset.ord as Ords | undefined
+    const anchor = ord ? getCropAnchor(pixelCrop, ord) : { x: 0, y: 0 }
+    const dragPoint = ord ? getCropHandle(pixelCrop, ord) : pixelCrop
 
     this.evData = {
-      startClientX,
-      startClientY,
-      startCropX,
-      startCropY,
-      clientX,
-      clientY,
-      isResize,
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      offsetX: e.clientX / this.parentZoom - box.x - dragPoint.x,
+      offsetY: e.clientY / this.parentZoom - box.y - dragPoint.y,
+      isResize: Boolean(ord),
       ord,
     }
 
@@ -288,7 +238,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.setState({ cropIsActive: true })
   }
 
-  onComponentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  private onComponentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const { crop, disabled, locked, keepSelection, onChange } = this.props
     const box = this.getBox()
 
@@ -304,11 +254,8 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     // Focus for detecting keypress.
     ;(this.componentRef.current as HTMLDivElement).focus({ preventScroll: true })
 
-    const zoom = this.parentZoom
-    const clientX = e.clientX / zoom
-    const clientY = e.clientY / zoom
-    const cropX = clientX - box.x
-    const cropY = clientY - box.y
+    const cropX = e.clientX / this.parentZoom - box.x
+    const cropY = e.clientY / this.parentZoom - box.y
     const nextCrop: PixelCrop = {
       unit: 'px',
       x: cropX,
@@ -318,12 +265,10 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
 
     this.evData = {
-      startClientX: clientX,
-      startClientY: clientY,
-      startCropX: cropX,
-      startCropY: cropY,
-      clientX,
-      clientY,
+      anchorX: cropX,
+      anchorY: cropY,
+      offsetX: 0,
+      offsetY: 0,
       isResize: true,
     }
 
@@ -334,7 +279,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     this.setState({ cropIsActive: true, newCropIsBeingDrawn: true })
   }
 
-  onDocPointerMove = (e: PointerEvent) => {
+  private onDocPointerMove = (e: PointerEvent) => {
     const { crop, disabled, onChange, onDragStart } = this.props
     const box = this.getBox()
 
@@ -352,22 +297,17 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       }
     }
 
-    // Update pointer position.
     const { evData } = this
-
-    const zoom = this.parentZoom
-    evData.clientX = e.clientX / zoom
-    evData.clientY = e.clientY / zoom
-
-    let nextCrop
-
-    if (evData.isResize) {
-      nextCrop = this.resizeCrop()
-    } else {
-      nextCrop = this.dragCrop()
+    const point = {
+      x: e.clientX / this.parentZoom - box.x - evData.offsetX,
+      y: e.clientY / this.parentZoom - box.y - evData.offsetY,
     }
+    const currentCrop = this.makePixelCrop(box)
+    const nextCrop = evData.isResize
+      ? this.resizeCrop(box, point, currentCrop)
+      : this.dragCrop(box, point, currentCrop)
 
-    if (!areCropsEqual(crop, nextCrop)) {
+    if (!areCropsEqual(currentCrop, nextCrop)) {
       onChange(
         convertToPixelCrop(nextCrop, box.width, box.height),
         convertToPercentCrop(nextCrop, box.width, box.height)
@@ -375,7 +315,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  private onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const { crop, disabled, onChange, onComplete } = this.props
 
     if (disabled) {
@@ -428,7 +368,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  onHandlerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, ord: Ords) => {
+  private onHandlerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, ord: Ords) => {
     const {
       aspect = 0,
       crop,
@@ -462,30 +402,27 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       : ReactCrop.nudgeStep
 
     const pixelCrop = convertToPixelCrop(crop, box.width, box.height)
-    const nudgedCrop = nudgeCrop(pixelCrop, e.key, offset, ord)
-    const containedCrop = containCrop(
-      nudgedCrop,
-      aspect,
+    const nextCrop = resizeCropFromAnchor(
+      getCropAnchor(pixelCrop, ord),
+      nudgeCropHandle(pixelCrop, e.key, offset, ord, aspect),
       ord,
+      pixelCrop,
       box.width,
       box.height,
-      minWidth,
-      minHeight,
-      maxWidth,
-      maxHeight
+      { aspect, minWidth, minHeight, maxWidth, maxHeight, allowFlip: false }
     )
 
-    if (!areCropsEqual(crop, containedCrop)) {
-      const percentCrop = convertToPercentCrop(containedCrop, box.width, box.height)
-      onChange(containedCrop, percentCrop)
+    if (!areCropsEqual(pixelCrop, nextCrop)) {
+      const percentCrop = convertToPercentCrop(nextCrop, box.width, box.height)
+      onChange(nextCrop, percentCrop)
 
       if (onComplete) {
-        onComplete(containedCrop, percentCrop)
+        onComplete(nextCrop, percentCrop)
       }
     }
   }
 
-  onDocPointerDone = (e: PointerEvent) => {
+  private onDocPointerDone = (e: PointerEvent) => {
     const { crop, disabled, onComplete, onDragEnd } = this.props
     const box = this.getBox()
 
@@ -499,20 +436,19 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       this.mouseDownOnCrop = false
       this.dragStarted = false
 
-      onDragEnd && onDragEnd(e)
-      onComplete &&
-        onComplete(convertToPixelCrop(crop, box.width, box.height), convertToPercentCrop(crop, box.width, box.height))
+      onDragEnd?.(e)
+      onComplete?.(convertToPixelCrop(crop, box.width, box.height), convertToPercentCrop(crop, box.width, box.height))
 
       this.setState({ cropIsActive: false, newCropIsBeingDrawn: false })
     }
   }
 
-  onDragFocus = (/*e: React.FocusEvent<HTMLDivElement, Element>*/) => {
+  private onDragFocus = (/*e: React.FocusEvent<HTMLDivElement, Element>*/) => {
     // Fixes #491
     this.componentRef.current?.scrollTo(0, 0)
   }
 
-  getCropStyle() {
+  private getCropStyle() {
     const { crop } = this.props
 
     if (!crop) {
@@ -527,169 +463,28 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  dragCrop() {
-    const { evData } = this
-    const box = this.getBox()
-    const nextCrop = this.makePixelCrop(box)
-    const xDiff = evData.clientX - evData.startClientX
-    const yDiff = evData.clientY - evData.startClientY
-
-    nextCrop.x = clamp(evData.startCropX + xDiff, 0, box.width - nextCrop.width)
-    nextCrop.y = clamp(evData.startCropY + yDiff, 0, box.height - nextCrop.height)
-
-    return nextCrop
-  }
-
-  getPointRegion(box: Rectangle, origOrd: Ords | undefined, minWidth: number, minHeight: number): XYOrds {
-    const { evData } = this
-
-    const relativeX = evData.clientX - box.x
-    const relativeY = evData.clientY - box.y
-
-    let topHalf: boolean
-    if (minHeight && origOrd) {
-      // Uses orig ord (never flip when minHeight != 0)
-      topHalf = origOrd === 'nw' || origOrd === 'n' || origOrd === 'ne'
-    } else {
-      topHalf = relativeY < evData.startCropY
-    }
-
-    let leftHalf: boolean
-    if (minWidth && origOrd) {
-      // Uses orig ord (never flip when minWidth != 0)
-      leftHalf = origOrd === 'nw' || origOrd === 'w' || origOrd === 'sw'
-    } else {
-      leftHalf = relativeX < evData.startCropX
-    }
-
-    if (leftHalf) {
-      return topHalf ? 'nw' : 'sw'
-    } else {
-      return topHalf ? 'ne' : 'se'
+  private dragCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
+    return {
+      ...crop,
+      x: clamp(point.x, 0, box.width - crop.width),
+      y: clamp(point.y, 0, box.height - crop.height),
     }
   }
 
-  resolveMinDimensions(box: Rectangle, aspect: number, minWidth = 0, minHeight = 0) {
-    const mw = Math.min(minWidth, box.width)
-    const mh = Math.min(minHeight, box.height)
-
-    if (!aspect || (!mw && !mh)) {
-      return [mw, mh]
-    }
-
-    if (aspect > 1) {
-      return mw ? [mw, mw / aspect] : [mh * aspect, mh]
-    } else {
-      return mh ? [mh * aspect, mh] : [mw, mw / aspect]
-    }
-  }
-
-  resizeCrop() {
+  private resizeCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
     const { evData } = this
-    const { aspect = 0, maxWidth, maxHeight } = this.props
-    const box = this.getBox()
-    const [minWidth, minHeight] = this.resolveMinDimensions(box, aspect, this.props.minWidth, this.props.minHeight)
-    let nextCrop = this.makePixelCrop(box)
-    const area = this.getPointRegion(box, evData.ord, minWidth, minHeight)
-    const ord = evData.ord || area
-    let xDiff = evData.clientX - evData.startClientX
-    let yDiff = evData.clientY - evData.startClientY
+    const { aspect, minWidth, minHeight, maxWidth, maxHeight } = this.props
 
-    // When min dimensions are set, ensure crop isn't dragged when going
-    // beyond the other side #554
-    if ((minWidth && ord === 'nw') || ord === 'w' || ord === 'sw') {
-      xDiff = Math.min(xDiff, -minWidth)
-    }
-
-    if ((minHeight && ord === 'nw') || ord === 'n' || ord === 'ne') {
-      yDiff = Math.min(yDiff, -minHeight)
-    }
-
-    const tmpCrop: PixelCrop = {
-      unit: 'px',
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-    }
-
-    if (area === 'ne') {
-      tmpCrop.x = evData.startCropX
-      tmpCrop.width = xDiff
-
-      if (aspect) {
-        tmpCrop.height = tmpCrop.width / aspect
-        tmpCrop.y = evData.startCropY - tmpCrop.height
-      } else {
-        tmpCrop.height = Math.abs(yDiff)
-        tmpCrop.y = evData.startCropY - tmpCrop.height
-      }
-    } else if (area === 'se') {
-      tmpCrop.x = evData.startCropX
-      tmpCrop.y = evData.startCropY
-      tmpCrop.width = xDiff
-
-      if (aspect) {
-        tmpCrop.height = tmpCrop.width / aspect
-      } else {
-        tmpCrop.height = yDiff
-      }
-    } else if (area === 'sw') {
-      tmpCrop.x = evData.startCropX + xDiff
-      tmpCrop.y = evData.startCropY
-      tmpCrop.width = Math.abs(xDiff)
-
-      if (aspect) {
-        tmpCrop.height = tmpCrop.width / aspect
-      } else {
-        tmpCrop.height = yDiff
-      }
-    } else if (area === 'nw') {
-      tmpCrop.x = evData.startCropX + xDiff
-      tmpCrop.width = Math.abs(xDiff)
-
-      if (aspect) {
-        tmpCrop.height = tmpCrop.width / aspect
-        tmpCrop.y = evData.startCropY - tmpCrop.height
-      } else {
-        tmpCrop.height = Math.abs(yDiff)
-        tmpCrop.y = evData.startCropY + yDiff
-      }
-    }
-
-    const containedCrop = containCrop(
-      tmpCrop,
+    return resizeCropFromAnchor({ x: evData.anchorX, y: evData.anchorY }, point, evData.ord, crop, box.width, box.height, {
       aspect,
-      area,
-      box.width,
-      box.height,
       minWidth,
       minHeight,
       maxWidth,
-      maxHeight
-    )
-
-    // Apply x/y/width/height changes depending on ordinate
-    // (fixed aspect always applies both).
-    if (aspect || ReactCrop.xyOrds.indexOf(ord) > -1) {
-      nextCrop = containedCrop
-    } else if (ReactCrop.xOrds.indexOf(ord) > -1) {
-      nextCrop.x = containedCrop.x
-      nextCrop.width = containedCrop.width
-    } else if (ReactCrop.yOrds.indexOf(ord) > -1) {
-      nextCrop.y = containedCrop.y
-      nextCrop.height = containedCrop.height
-    }
-
-    // When drawing a new crop with min dimensions we allow flipping, but
-    // ensure we don't flip outside the crop area, just ignore those.
-    nextCrop.x = clamp(nextCrop.x, 0, box.width - nextCrop.width)
-    nextCrop.y = clamp(nextCrop.y, 0, box.height - nextCrop.height)
-
-    return nextCrop
+      maxHeight,
+    })
   }
 
-  renderCropSelection() {
+  private renderCropSelection() {
     const {
       ariaLabels = ReactCrop.defaultProps.ariaLabels,
       disabled,
@@ -802,7 +597,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     )
   }
 
-  makePixelCrop(box: Rectangle) {
+  private makePixelCrop(box: Rectangle) {
     const crop = { ...defaultCrop, ...(this.props.crop || {}) }
     return convertToPixelCrop(crop, box.width, box.height)
   }

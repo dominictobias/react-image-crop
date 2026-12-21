@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react'
 
-import ReactCrop, { centerCrop, makeAspectCrop, Crop, PixelCrop } from '..'
+import { ReactCrop, centerCrop, makeAspectCrop, Crop, PixelCrop } from '..'
 import { canvasPreview } from './canvasPreview'
 import { useDebounceEffect } from './useDebounceEffect'
 
@@ -113,9 +113,8 @@ export function Demo() {
           onChange={(_, percentCrop) => setCrop(percentCrop)}
           onComplete={c => setCompletedCrop(c)}
           aspect={aspect}
-          minWidth={400}
-          minHeight={200}
-          circularCrop
+          // minWidth={400}
+          // minHeight={200}
           ruleOfThirds
         >
           <img
