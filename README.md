@@ -53,7 +53,7 @@ This library works with all modern browsers. It does not work with IE.
 Include the main js module:
 
 ```js
-import ReactCrop from 'react-image-crop'
+import { ReactCrop } from 'react-image-crop'
 ```
 
 Include either `dist/ReactCrop.css` or `ReactCrop.scss`.
@@ -67,7 +67,7 @@ import 'react-image-crop/src/ReactCrop.scss'
 ## Example
 
 ```tsx
-import ReactCrop, { type Crop } from 'react-image-crop'
+import { ReactCrop, type Crop } from 'react-image-crop'
 
 function CropDemo({ src }) {
   const [crop, setCrop] = useState<Crop>()
@@ -88,7 +88,7 @@ See the [sandbox demo](https://codesandbox.io/s/react-image-crop-demo-with-react
 <script src="https://unpkg.com/react-image-crop/dist/index.umd.cjs"></script>
 ```
 
-Note when importing the script globally using a `<script>` tag access the component with `ReactCrop.Component`.
+Note when importing the script globally using a `<script>` tag access the component with `ReactCrop.ReactCrop`.
 
 ## Props
 
@@ -208,7 +208,7 @@ The browser crop addon can render a completed crop to a canvas or return it as a
 
 ```tsx
 import { useRef, useState } from 'react'
-import ReactCrop, { cropToCanvas, cropToImg, type Crop, type PixelCrop } from 'react-image-crop'
+import { ReactCrop, cropToCanvas, cropToImg, type Crop, type PixelCrop } from 'react-image-crop'
 
 function CropPreview({ src }: { src: string }) {
   const imgRef = useRef<HTMLImageElement>(null)

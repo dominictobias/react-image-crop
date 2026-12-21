@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react'
 
-import ReactCrop, { centerCrop, makeAspectCrop, Crop, PixelCrop } from '..'
+import { ReactCrop, centerCrop, makeAspectCrop, Crop, PixelCrop } from '..'
 import { canvasPreview } from './canvasPreview'
 import { useDebounceEffect } from './useDebounceEffect'
 
