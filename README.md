@@ -3,6 +3,7 @@
 An image cropping tool for React with no dependencies.
 
 [![React Image Crop on NPM](https://img.shields.io/npm/v/react-image-crop.svg)](https://www.npmjs.com/package/react-image-crop)
+[![CI](https://github.com/dominictobias/react-image-crop/actions/workflows/ci.yml/badge.svg)](https://github.com/dominictobias/react-image-crop/actions/workflows/ci.yml)
 
 [CodeSandbox Demo](https://codesandbox.io/s/react-image-crop-demo-with-react-hooks-y831o)
 
