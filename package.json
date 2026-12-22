@@ -1,6 +1,6 @@
 {
   "name": "react-image-crop",
-  "version": "12.0.0",
+  "version": "12.0.1",
   "description": "A responsive image cropping tool for React",
   "repository": "https://github.com/dominictobias/react-image-crop",
   "type": "module",
