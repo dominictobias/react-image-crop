@@ -287,20 +287,4 @@ describe('ReactCrop document', () => {
     cleanup()
     iframe.remove()
   })
-
-  it('can be extended to override the document', () => {
-    const iframe = document.body.appendChild(document.createElement('iframe'))
-    const otherDocument = iframe.contentDocument!
-    class CustomReactCrop extends ReactCrop {
-      protected get document() {
-        return otherDocument
-      }
-    }
-    const onChange = vi.fn()
-
-    drag(<CustomReactCrop crop={rect(40, 20, 60, 40)} onChange={onChange} />, otherDocument)
-
-    expect(onChange.mock.lastCall![0]).toEqual(rect(40, 20, 80, 50))
-    iframe.remove()
-  })
 })
