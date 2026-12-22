@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { createRef, PureComponent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { Ords, Crop, PixelCrop, PercentCrop, Point } from './types'
 import {
@@ -139,7 +139,15 @@ function dragCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
   }
 }
 
-function ReactCropComponent({
+interface ReactCropInnerProps extends ReactCropProps {
+  componentRef: React.RefObject<HTMLDivElement | null>
+  getDocument: () => Document
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- it doesn't recognise the exported class
+function ReactCropInner({
+  componentRef,
+  getDocument,
   ariaLabels = DEFAULT_ARIA_LABELS,
   aspect,
   children,
@@ -160,12 +168,11 @@ function ReactCropComponent({
   renderSelectionAddon,
   ruleOfThirds,
   style,
-}: ReactCropProps) {
+}: ReactCropInnerProps) {
   const [state, setState] = useState<ReactCropState>({ cropIsActive: false, newCropIsBeingDrawn: false })
   const [isDragging, setIsDragging] = useState(false)
   const [instanceId] = useState(() => `rc-${instanceCount++}`)
 
-  const componentRef = useRef<HTMLDivElement>(null)
   const mediaRef = useRef<HTMLDivElement>(null)
   const unbindDocMove = useRef<(() => void) | null>(null)
   const prevCrop = useRef(crop)
@@ -192,8 +199,7 @@ function ReactCropComponent({
       return
     }
 
-    // The crop may be rendered into another document, e.g. an iframe or popup.
-    const doc = (componentRef.current as HTMLDivElement).ownerDocument
+    const doc = getDocument()
     const onMove = (e: PointerEvent) => docHandlers.current?.onMove(e)
     const onDone = (e: PointerEvent) => docHandlers.current?.onDone(e)
 
@@ -616,10 +622,25 @@ function ReactCropComponent({
   )
 }
 
-ReactCropComponent.displayName = 'ReactCrop'
+/**
+ * A thin class around the functional component so that it can still be extended,
+ * e.g. to override `document`.
+ */
+export class ReactCrop extends PureComponent<ReactCropProps> {
+  static nudgeStep = 1
+  static nudgeStepMedium = 10
+  static nudgeStepLarge = 100
 
-export const ReactCrop = Object.assign(memo(ReactCropComponent), {
-  nudgeStep: 1,
-  nudgeStepMedium: 10,
-  nudgeStepLarge: 100,
-})
+  private componentRef = createRef<HTMLDivElement>()
+
+  /** The document that pointer events are listened to on. The crop may be in another one, e.g. an iframe or popup. */
+  protected get document(): Document {
+    return this.componentRef.current?.ownerDocument ?? document
+  }
+
+  private getDocument = () => this.document
+
+  render() {
+    return <ReactCropInner {...this.props} componentRef={this.componentRef} getDocument={this.getDocument} />
+  }
+}

@@ -6,16 +6,17 @@ import { PixelCrop } from './types'
 
 // The media is 200x100 and offset in the page so client coords differ from crop coords.
 const BOX = { x: 50, y: 30, width: 200, height: 100 }
+const DOM_RECT: DOMRect = {
+  ...BOX,
+  top: BOX.y,
+  left: BOX.x,
+  right: BOX.x + BOX.width,
+  bottom: BOX.y + BOX.height,
+  toJSON: () => ({}),
+}
 
 beforeEach(() => {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-    ...BOX,
-    top: BOX.y,
-    left: BOX.x,
-    right: BOX.x + BOX.width,
-    bottom: BOX.y + BOX.height,
-    toJSON: () => ({}),
-  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(DOM_RECT)
 })
 
 afterEach(() => {
@@ -259,5 +260,47 @@ describe('ReactCrop re-rendering', () => {
     rerender(<ReactCrop {...props} crop={rect(40, 20, 70, 40)} />)
     expect(onComplete).toHaveBeenCalledOnce()
     expect(onComplete.mock.lastCall![0]).toEqual(rect(40, 20, 60, 40))
+  })
+})
+
+describe('ReactCrop document', () => {
+  function drag(element: React.ReactElement, target: Document, options?: Parameters<typeof render>[1]) {
+    const { container } = render(element, options)
+    fireEvent.pointerDown(container.querySelector('.ord-se.ReactCrop__drag-handle')!, at(100, 60))
+    fireEvent.pointerMove(target, at(120, 70))
+  }
+
+  it('listens on the document it is rendered into', () => {
+    const iframe = document.body.appendChild(document.createElement('iframe'))
+    const doc = iframe.contentDocument!
+    // The iframe has its own HTMLElement, so mock its box too.
+    const { HTMLElement: FrameHTMLElement } = doc.defaultView as unknown as typeof globalThis
+    vi.spyOn(FrameHTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(DOM_RECT)
+    const onChange = vi.fn()
+
+    drag(<ReactCrop crop={rect(40, 20, 60, 40)} onChange={onChange} />, doc, {
+      container: doc.body.appendChild(doc.createElement('div')),
+      baseElement: doc.body,
+    })
+
+    expect(onChange.mock.lastCall![0]).toEqual(rect(40, 20, 80, 50))
+    cleanup()
+    iframe.remove()
+  })
+
+  it('can be extended to override the document', () => {
+    const iframe = document.body.appendChild(document.createElement('iframe'))
+    const otherDocument = iframe.contentDocument!
+    class CustomReactCrop extends ReactCrop {
+      protected get document() {
+        return otherDocument
+      }
+    }
+    const onChange = vi.fn()
+
+    drag(<CustomReactCrop crop={rect(40, 20, 60, 40)} onChange={onChange} />, otherDocument)
+
+    expect(onChange.mock.lastCall![0]).toEqual(rect(40, 20, 80, 50))
+    iframe.remove()
   })
 })
