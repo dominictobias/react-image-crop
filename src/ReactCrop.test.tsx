@@ -175,6 +175,14 @@ describe('ReactCrop keyboard', () => {
     fireEvent.keyDown(selection, { key: 'ArrowUp', ctrlKey: true })
     expect(lastCrop()).toEqual(rect(40, 0, 60, 40))
   })
+
+  it('leaves arrow keys in a selection addon alone', () => {
+    const { getByRole, onChange, onComplete } = setup({ renderSelectionAddon: () => <input type="text" /> })
+    // fireEvent returns false if the default action was prevented.
+    expect(fireEvent.keyDown(getByRole('textbox'), { key: 'ArrowLeft' })).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onComplete).not.toHaveBeenCalled()
+  })
 })
 
 describe('ReactCrop re-rendering', () => {

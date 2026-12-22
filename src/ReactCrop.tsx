@@ -353,7 +353,8 @@ function ReactCropComponent({
   }
 
   const onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (disabled) {
+    // Ignore keys from inside the selection, e.g. an input in the selection addon.
+    if (disabled || e.target !== e.currentTarget) {
       return
     }
 
