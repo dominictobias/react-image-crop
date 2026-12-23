@@ -233,7 +233,7 @@ export function nudgeCropHandle(crop: PixelCrop, key: string, offset: number, or
 
   if (aspect && movesX && movesY && dy && !dx) {
     const grow = dy * (ord.includes('n') ? -1 : 1)
-    x = handle.x + grow * (ord.includes('w') ? -offset : offset)
+    x = handle.x + grow * (ord.includes('w') ? -1 : 1)
   }
 
   return { x, y }

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { ReactCrop, ReactCropProps } from './ReactCrop'
@@ -6,16 +6,17 @@ import { PixelCrop } from './types'
 
 // The media is 200x100 and offset in the page so client coords differ from crop coords.
 const BOX = { x: 50, y: 30, width: 200, height: 100 }
+const DOM_RECT: DOMRect = {
+  ...BOX,
+  top: BOX.y,
+  left: BOX.x,
+  right: BOX.x + BOX.width,
+  bottom: BOX.y + BOX.height,
+  toJSON: () => ({}),
+}
 
 beforeEach(() => {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-    ...BOX,
-    top: BOX.y,
-    left: BOX.x,
-    right: BOX.x + BOX.width,
-    bottom: BOX.y + BOX.height,
-    toJSON: () => ({}),
-  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(DOM_RECT)
 })
 
 afterEach(() => {
@@ -212,5 +213,125 @@ describe('ReactCrop keyboard', () => {
     const selection = container.querySelector('.ReactCrop__crop-selection')!
     fireEvent.keyDown(selection, { key: 'ArrowUp', ctrlKey: true })
     expect(lastCrop()).toEqual(rect(40, 0, 60, 40))
+  })
+
+  it('leaves arrow keys in a selection addon alone', () => {
+    const { getByRole, onChange, onComplete } = setup({ renderSelectionAddon: () => <input type="text" /> })
+    // fireEvent returns false if the default action was prevented.
+    expect(fireEvent.keyDown(getByRole('textbox'), { key: 'ArrowLeft' })).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onComplete).not.toHaveBeenCalled()
+  })
+})
+
+describe('ReactCrop re-rendering', () => {
+  function Controlled({ onChange, ...props }: Partial<ReactCropProps>) {
+    const [crop, setCrop] = useState<PixelCrop>(rect(40, 20, 60, 40))
+    return (
+      <ReactCrop
+        {...props}
+        crop={crop}
+        onChange={(c, p) => {
+          setCrop(c)
+          onChange?.(c, p)
+        }}
+      >
+        <div />
+      </ReactCrop>
+    )
+  }
+
+  it('uses the latest crop and callbacks during a drag', () => {
+    const staleComplete = vi.fn()
+    const onComplete = vi.fn()
+    const onDragStart = vi.fn()
+    const onDragEnd = vi.fn()
+    const { container, rerender } = render(<Controlled onComplete={staleComplete} onDragStart={onDragStart} />)
+
+    fireEvent.pointerDown(container.querySelector('.ord-se.ReactCrop__drag-handle')!, at(100, 60))
+    fireEvent.pointerMove(document, at(120, 70))
+    rerender(<Controlled onComplete={onComplete} onDragStart={onDragStart} onDragEnd={onDragEnd} />)
+    fireEvent.pointerMove(document, at(150, 80))
+    fireEvent.pointerUp(document, at(150, 80))
+
+    expect(staleComplete).not.toHaveBeenCalled()
+    expect(onComplete).toHaveBeenCalledOnce()
+    expect(onComplete.mock.lastCall![0]).toEqual(rect(40, 20, 110, 60))
+    expect(onDragStart).toHaveBeenCalledOnce()
+    expect(onDragEnd).toHaveBeenCalledOnce()
+  })
+
+  it('stops listening to the document after pointer up and unmount', () => {
+    const onChange = vi.fn()
+    const { container, unmount } = render(<Controlled onChange={onChange} />)
+    const handle = container.querySelector('.ord-se.ReactCrop__drag-handle')!
+
+    fireEvent.pointerDown(handle, at(100, 60))
+    fireEvent.pointerUp(document, at(100, 60))
+    fireEvent.pointerMove(document, at(150, 80))
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(handle, at(100, 60))
+    unmount()
+    fireEvent.pointerMove(document, at(150, 80))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('toggles the active state around a drag', () => {
+    const renderSelectionAddon = vi.fn(() => null)
+    const { container } = render(<Controlled renderSelectionAddon={renderSelectionAddon} />)
+    const root = container.querySelector('.ReactCrop')!
+
+    fireEvent.pointerDown(container.querySelector('.ReactCrop__child-wrapper')!, at(100, 50))
+    expect(root.classList).toContain('ReactCrop--new-crop')
+    expect(root.classList).toContain('ReactCrop--invisible-crop')
+    expect(renderSelectionAddon).toHaveBeenLastCalledWith({ cropIsActive: true, newCropIsBeingDrawn: true })
+
+    fireEvent.pointerMove(document, at(120, 70))
+    expect(root.classList).not.toContain('ReactCrop--invisible-crop')
+
+    fireEvent.pointerUp(document, at(120, 70))
+    expect(root.classList).not.toContain('ReactCrop--active')
+    expect(renderSelectionAddon).toHaveBeenLastCalledWith({ cropIsActive: false, newCropIsBeingDrawn: false })
+  })
+
+  it('calls onComplete when a crop is set programmatically but not on mount', () => {
+    const onComplete = vi.fn()
+    const onChange = vi.fn()
+    const props = { onChange, onComplete }
+    const { rerender } = render(<ReactCrop {...props} crop={rect(0, 0, 10, 10)} />)
+    rerender(<ReactCrop {...props} />)
+    expect(onComplete).not.toHaveBeenCalled()
+
+    rerender(<ReactCrop {...props} crop={rect(40, 20, 60, 40)} />)
+    rerender(<ReactCrop {...props} crop={rect(40, 20, 70, 40)} />)
+    expect(onComplete).toHaveBeenCalledOnce()
+    expect(onComplete.mock.lastCall![0]).toEqual(rect(40, 20, 60, 40))
+  })
+})
+
+describe('ReactCrop document', () => {
+  function drag(element: React.ReactElement, target: Document, options?: Parameters<typeof render>[1]) {
+    const { container } = render(element, options)
+    fireEvent.pointerDown(container.querySelector('.ord-se.ReactCrop__drag-handle')!, at(100, 60))
+    fireEvent.pointerMove(target, at(120, 70))
+  }
+
+  it('listens on the document it is rendered into', () => {
+    const iframe = document.body.appendChild(document.createElement('iframe'))
+    const doc = iframe.contentDocument!
+    // The iframe has its own HTMLElement, so mock its box too.
+    const { HTMLElement: FrameHTMLElement } = doc.defaultView as unknown as typeof globalThis
+    vi.spyOn(FrameHTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(DOM_RECT)
+    const onChange = vi.fn()
+
+    drag(<ReactCrop crop={rect(40, 20, 60, 40)} onChange={onChange} />, doc, {
+      container: doc.body.appendChild(doc.createElement('div')),
+      baseElement: doc.body,
+    })
+
+    expect(onChange.mock.lastCall![0]).toEqual(rect(40, 20, 80, 50))
+    cleanup()
+    iframe.remove()
   })
 })

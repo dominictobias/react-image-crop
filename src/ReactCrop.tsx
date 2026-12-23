@@ -1,4 +1,4 @@
-import React, { PureComponent, createRef } from 'react'
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { Ords, Crop, PixelCrop, PercentCrop, Point } from './types'
 import {
@@ -27,6 +27,17 @@ interface EVData {
   ord?: Ords
 }
 
+interface Gesture {
+  mouseDownOnCrop: boolean
+  dragStarted: boolean
+  evData: EVData
+}
+
+interface DocHandlers {
+  onMove: (e: PointerEvent) => void
+  onDone: (e: PointerEvent) => void
+}
+
 interface Rectangle {
   x: number
   y: number
@@ -36,6 +47,9 @@ interface Rectangle {
 
 const DOC_MOVE_OPTS = { capture: true, passive: false }
 let instanceCount = 0
+
+// useLayoutEffect warns when server rendering in React < 19.
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect
 
 export interface ReactCropProps {
   /** An object of labels to override the built-in English ones */
@@ -98,110 +112,109 @@ export interface ReactCropState {
   newCropIsBeingDrawn: boolean
 }
 
-export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
-  static nudgeStep = 1
-  static nudgeStepMedium = 10
-  static nudgeStepLarge = 100
+const DEFAULT_ARIA_LABELS: NonNullable<ReactCropProps['ariaLabels']> = {
+  cropArea: 'Use the arrow keys to move the crop selection area',
+  nwDragHandle: 'Use the arrow keys to move the north west drag handle to change the crop selection area',
+  nDragHandle: 'Use the up and down arrow keys to move the north drag handle to change the crop selection area',
+  neDragHandle: 'Use the arrow keys to move the north east drag handle to change the crop selection area',
+  eDragHandle: 'Use the up and down arrow keys to move the east drag handle to change the crop selection area',
+  seDragHandle: 'Use the arrow keys to move the south east drag handle to change the crop selection area',
+  sDragHandle: 'Use the up and down arrow keys to move the south drag handle to change the crop selection area',
+  swDragHandle: 'Use the arrow keys to move the south west drag handle to change the crop selection area',
+  wDragHandle: 'Use the up and down arrow keys to move the west drag handle to change the crop selection area',
+}
 
-  static defaultProps = {
-    ariaLabels: {
-      cropArea: 'Use the arrow keys to move the crop selection area',
-      nwDragHandle: 'Use the arrow keys to move the north west drag handle to change the crop selection area',
-      nDragHandle: 'Use the up and down arrow keys to move the north drag handle to change the crop selection area',
-      neDragHandle: 'Use the arrow keys to move the north east drag handle to change the crop selection area',
-      eDragHandle: 'Use the up and down arrow keys to move the east drag handle to change the crop selection area',
-      seDragHandle: 'Use the arrow keys to move the south east drag handle to change the crop selection area',
-      sDragHandle: 'Use the up and down arrow keys to move the south drag handle to change the crop selection area',
-      swDragHandle: 'Use the arrow keys to move the south west drag handle to change the crop selection area',
-      wDragHandle: 'Use the up and down arrow keys to move the west drag handle to change the crop selection area',
-    },
+function getNudgeStep(e: React.KeyboardEvent) {
+  const ctrlCmdPressed = navigator.platform.match('Mac') ? e.metaKey : e.ctrlKey
+  return ctrlCmdPressed
+    ? ReactCrop.nudgeStepLarge
+    : e.shiftKey
+    ? ReactCrop.nudgeStepMedium
+    : ReactCrop.nudgeStep
+}
+
+function dragCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
+  return {
+    ...crop,
+    x: clamp(point.x, 0, box.width - crop.width),
+    y: clamp(point.y, 0, box.height - crop.height),
   }
+}
 
-  protected get document() {
-    return document
-  }
+function ReactCropComponent({
+  ariaLabels = DEFAULT_ARIA_LABELS,
+  aspect,
+  children,
+  circularCrop,
+  className,
+  crop,
+  disabled,
+  locked,
+  keepSelection,
+  minWidth,
+  minHeight,
+  maxWidth,
+  maxHeight,
+  onChange,
+  onComplete,
+  onDragStart,
+  onDragEnd,
+  renderSelectionAddon,
+  ruleOfThirds,
+  style,
+  zoom = 1,
+}: ReactCropProps) {
+  const parentZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+  const [state, setState] = useState<ReactCropState>({ cropIsActive: false, newCropIsBeingDrawn: false })
+  const [isDragging, setIsDragging] = useState(false)
+  const [instanceId] = useState(() => `rc-${instanceCount++}`)
 
-  private get parentZoom() {
-    const { zoom = 1 } = this.props
-    return Number.isFinite(zoom) && zoom > 0 ? zoom : 1
-  }
-
-  private docMoveBound = false
-  private mouseDownOnCrop = false
-  private dragStarted = false
-  private evData: EVData = {
-    anchorX: 0,
-    anchorY: 0,
-    offsetX: 0,
-    offsetY: 0,
-    isResize: true,
-  }
-
-  private componentRef = createRef<HTMLDivElement>()
-  private mediaRef = createRef<HTMLDivElement>()
-  private instanceId = `rc-${instanceCount++}`
-
-  state: ReactCropState = {
-    cropIsActive: false,
-    newCropIsBeingDrawn: false,
-  }
+  const componentRef = useRef<HTMLDivElement>(null)
+  const mediaRef = useRef<HTMLDivElement>(null)
+  const unbindDocMove = useRef<(() => void) | null>(null)
+  const prevCrop = useRef(crop)
+  // Kept in a ref as several pointer events can fire before a re-render.
+  const gesture = useRef<Gesture>({
+    mouseDownOnCrop: false,
+    dragStarted: false,
+    evData: { anchorX: 0, anchorY: 0, offsetX: 0, offsetY: 0, isResize: true },
+  })
 
   // We unfortunately get the bounding box every time as x+y changes
   // due to scrolling.
-  private getBox(): Rectangle {
-    const el = this.mediaRef.current
+  const getBox = (): Rectangle => {
+    const el = mediaRef.current
     if (!el) {
       return { x: 0, y: 0, width: 0, height: 0 }
     }
     const { x, y, width, height } = el.getBoundingClientRect()
-    const zoom = this.parentZoom
-    return { x: x / zoom, y: y / zoom, width: width / zoom, height: height / zoom }
+    return { x: x / parentZoom, y: y / parentZoom, width: width / parentZoom, height: height / parentZoom }
   }
 
-  componentDidUpdate(prevProps: ReactCropProps) {
-    const { crop, onComplete } = this.props
-
-    // Useful for when programatically setting a new
-    // crop and wanting to show a preview.
-    if (onComplete && !prevProps.crop && crop) {
-      const { width, height } = this.getBox()
-      if (width && height) {
-        onComplete(convertToPixelCrop(crop, width, height), convertToPercentCrop(crop, width, height))
-      }
-    }
-  }
-
-  componentWillUnmount() {
-    this.unbindDocMove()
-  }
-
-  private bindDocMove() {
-    if (this.docMoveBound) {
+  const bindDocMove = () => {
+    if (unbindDocMove.current) {
       return
     }
 
-    this.document.addEventListener('pointermove', this.onDocPointerMove, DOC_MOVE_OPTS)
-    this.document.addEventListener('pointerup', this.onDocPointerDone, DOC_MOVE_OPTS)
-    this.document.addEventListener('pointercancel', this.onDocPointerDone, DOC_MOVE_OPTS)
+    // The crop may be rendered into another document, e.g. an iframe or popup.
+    const doc = (componentRef.current as HTMLDivElement).ownerDocument
+    const onMove = (e: PointerEvent) => docHandlers.current?.onMove(e)
+    const onDone = (e: PointerEvent) => docHandlers.current?.onDone(e)
 
-    this.docMoveBound = true
-  }
+    doc.addEventListener('pointermove', onMove, DOC_MOVE_OPTS)
+    doc.addEventListener('pointerup', onDone, DOC_MOVE_OPTS)
+    doc.addEventListener('pointercancel', onDone, DOC_MOVE_OPTS)
 
-  private unbindDocMove() {
-    if (!this.docMoveBound) {
-      return
+    unbindDocMove.current = () => {
+      doc.removeEventListener('pointermove', onMove, DOC_MOVE_OPTS)
+      doc.removeEventListener('pointerup', onDone, DOC_MOVE_OPTS)
+      doc.removeEventListener('pointercancel', onDone, DOC_MOVE_OPTS)
+      unbindDocMove.current = null
     }
-
-    this.document.removeEventListener('pointermove', this.onDocPointerMove, DOC_MOVE_OPTS)
-    this.document.removeEventListener('pointerup', this.onDocPointerDone, DOC_MOVE_OPTS)
-    this.document.removeEventListener('pointercancel', this.onDocPointerDone, DOC_MOVE_OPTS)
-
-    this.docMoveBound = false
   }
 
-  private onCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const { crop, disabled } = this.props
-    const box = this.getBox()
+  const onCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = getBox()
 
     if (!crop) {
       return
@@ -216,31 +229,30 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     if (e.cancelable) e.preventDefault() // Stop drag selection.
 
     // Bind to doc to follow movements outside of element.
-    this.bindDocMove()
+    bindDocMove()
 
     // Focus for detecting keypress.
-    ;(this.componentRef.current as HTMLDivElement).focus({ preventScroll: true })
+    ;(componentRef.current as HTMLDivElement).focus({ preventScroll: true })
 
     const ord = (e.target as HTMLElement).dataset.ord as Ords | undefined
     const anchor = ord ? getCropAnchor(pixelCrop, ord) : { x: 0, y: 0 }
     const dragPoint = ord ? getCropHandle(pixelCrop, ord) : pixelCrop
 
-    this.evData = {
+    gesture.current.evData = {
       anchorX: anchor.x,
       anchorY: anchor.y,
-      offsetX: e.clientX / this.parentZoom - box.x - dragPoint.x,
-      offsetY: e.clientY / this.parentZoom - box.y - dragPoint.y,
+      offsetX: e.clientX / parentZoom - box.x - dragPoint.x,
+      offsetY: e.clientY / parentZoom - box.y - dragPoint.y,
       isResize: Boolean(ord),
       ord,
     }
 
-    this.mouseDownOnCrop = true
-    this.setState({ cropIsActive: true })
+    gesture.current.mouseDownOnCrop = true
+    setState(prev => ({ ...prev, cropIsActive: true }))
   }
 
-  private onComponentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const { crop, disabled, locked, keepSelection, onChange } = this.props
-    const box = this.getBox()
+  const onComponentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = getBox()
 
     if (disabled || locked || (keepSelection && crop)) {
       return
@@ -249,13 +261,13 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     if (e.cancelable) e.preventDefault() // Stop drag selection.
 
     // Bind to doc to follow movements outside of element.
-    this.bindDocMove()
+    bindDocMove()
 
     // Focus for detecting keypress.
-    ;(this.componentRef.current as HTMLDivElement).focus({ preventScroll: true })
+    ;(componentRef.current as HTMLDivElement).focus({ preventScroll: true })
 
-    const cropX = e.clientX / this.parentZoom - box.x
-    const cropY = e.clientY / this.parentZoom - box.y
+    const cropX = e.clientX / parentZoom - box.x
+    const cropY = e.clientY / parentZoom - box.y
     const nextCrop: PixelCrop = {
       unit: 'px',
       x: cropX,
@@ -264,7 +276,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       height: 0,
     }
 
-    this.evData = {
+    gesture.current.evData = {
       anchorX: cropX,
       anchorY: cropY,
       offsetX: 0,
@@ -272,40 +284,48 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       isResize: true,
     }
 
-    this.mouseDownOnCrop = true
+    gesture.current.mouseDownOnCrop = true
 
     onChange(convertToPixelCrop(nextCrop, box.width, box.height), convertToPercentCrop(nextCrop, box.width, box.height))
 
-    this.setState({ cropIsActive: true, newCropIsBeingDrawn: true })
+    setState({ cropIsActive: true, newCropIsBeingDrawn: true })
   }
 
-  private onDocPointerMove = (e: PointerEvent) => {
-    const { crop, disabled, onChange, onDragStart } = this.props
-    const box = this.getBox()
+  const onDocPointerMove = (e: PointerEvent) => {
+    const box = getBox()
 
-    if (disabled || !crop || !this.mouseDownOnCrop) {
+    if (disabled || !crop || !gesture.current.mouseDownOnCrop) {
       return
     }
 
     // Stop drag selection.
     if (e.cancelable) e.preventDefault()
 
-    if (!this.dragStarted) {
-      this.dragStarted = true
+    if (!gesture.current.dragStarted) {
+      gesture.current.dragStarted = true
+      setIsDragging(true)
       if (onDragStart) {
         onDragStart(e)
       }
     }
 
-    const { evData } = this
+    const { evData } = gesture.current
     const point = {
-      x: e.clientX / this.parentZoom - box.x - evData.offsetX,
-      y: e.clientY / this.parentZoom - box.y - evData.offsetY,
+      x: e.clientX / parentZoom - box.x - evData.offsetX,
+      y: e.clientY / parentZoom - box.y - evData.offsetY,
     }
-    const currentCrop = this.makePixelCrop(box)
+    const currentCrop = convertToPixelCrop({ ...defaultCrop, ...crop }, box.width, box.height)
     const nextCrop = evData.isResize
-      ? this.resizeCrop(box, point, currentCrop)
-      : this.dragCrop(box, point, currentCrop)
+      ? resizeCropFromAnchor(
+          { x: evData.anchorX, y: evData.anchorY },
+          point,
+          evData.ord,
+          currentCrop,
+          box.width,
+          box.height,
+          { aspect, minWidth, minHeight, maxWidth, maxHeight }
+        )
+      : dragCrop(box, point, currentCrop)
 
     if (!areCropsEqual(currentCrop, nextCrop)) {
       onChange(
@@ -315,10 +335,30 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  private onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const { crop, disabled, onChange, onComplete } = this.props
+  const onDocPointerDone = (e: PointerEvent) => {
+    const box = getBox()
 
-    if (disabled) {
+    unbindDocMove.current?.()
+
+    if (disabled || !crop) {
+      return
+    }
+
+    if (gesture.current.mouseDownOnCrop) {
+      gesture.current.mouseDownOnCrop = false
+      gesture.current.dragStarted = false
+
+      onDragEnd?.(e)
+      onComplete?.(convertToPixelCrop(crop, box.width, box.height), convertToPercentCrop(crop, box.width, box.height))
+
+      setIsDragging(false)
+      setState({ cropIsActive: false, newCropIsBeingDrawn: false })
+    }
+  }
+
+  const onComponentKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Ignore keys from inside the selection, e.g. an input in the selection addon.
+    if (disabled || e.target !== e.currentTarget) {
       return
     }
 
@@ -329,14 +369,9 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       return
     }
 
-    const box = this.getBox()
-    const nextCrop = this.makePixelCrop(box)
-    const ctrlCmdPressed = navigator.platform.match('Mac') ? e.metaKey : e.ctrlKey
-    const nudgeStep = ctrlCmdPressed
-      ? ReactCrop.nudgeStepLarge
-      : e.shiftKey
-      ? ReactCrop.nudgeStepMedium
-      : ReactCrop.nudgeStep
+    const box = getBox()
+    const nextCrop = convertToPixelCrop({ ...defaultCrop, ...crop }, box.width, box.height)
+    const nudgeStep = getNudgeStep(e)
 
     if (keyCode === 'ArrowLeft') {
       nextCrop.x -= nudgeStep
@@ -368,19 +403,8 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  private onHandlerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, ord: Ords) => {
-    const {
-      aspect = 0,
-      crop,
-      disabled,
-      minWidth = 0,
-      minHeight = 0,
-      maxWidth,
-      maxHeight,
-      onChange,
-      onComplete,
-    } = this.props
-    const box = this.getBox()
+  const onHandlerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, ord: Ords) => {
+    const box = getBox()
 
     if (disabled || !crop) {
       return
@@ -394,12 +418,7 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
       return
     }
 
-    const ctrlCmdPressed = navigator.platform.match('Mac') ? e.metaKey : e.ctrlKey
-    const offset = ctrlCmdPressed
-      ? ReactCrop.nudgeStepLarge
-      : e.shiftKey
-      ? ReactCrop.nudgeStepMedium
-      : ReactCrop.nudgeStep
+    const offset = getNudgeStep(e)
 
     const pixelCrop = convertToPixelCrop(crop, box.width, box.height)
     const nextCrop = resizeCropFromAnchor(
@@ -422,239 +441,190 @@ export class ReactCrop extends PureComponent<ReactCropProps, ReactCropState> {
     }
   }
 
-  private onDocPointerDone = (e: PointerEvent) => {
-    const { crop, disabled, onComplete, onDragEnd } = this.props
-    const box = this.getBox()
-
-    this.unbindDocMove()
-
-    if (disabled || !crop) {
-      return
-    }
-
-    if (this.mouseDownOnCrop) {
-      this.mouseDownOnCrop = false
-      this.dragStarted = false
-
-      onDragEnd?.(e)
-      onComplete?.(convertToPixelCrop(crop, box.width, box.height), convertToPercentCrop(crop, box.width, box.height))
-
-      this.setState({ cropIsActive: false, newCropIsBeingDrawn: false })
-    }
-  }
-
-  private onDragFocus = (/*e: React.FocusEvent<HTMLDivElement, Element>*/) => {
+  const onDragFocus = (/*e: React.FocusEvent<HTMLDivElement, Element>*/) => {
     // Fixes #491
-    this.componentRef.current?.scrollTo(0, 0)
+    componentRef.current?.scrollTo(0, 0)
   }
 
-  private getCropStyle() {
-    const { crop } = this.props
+  // The document listeners outlive the render they were bound in, so they call the latest handlers
+  // through a ref. useEffectEvent would do this but requires React 19.2. It must be a layout effect,
+  // otherwise a pointerup could run before the ref is updated and complete with an outdated crop.
+  const docHandlers = useRef<DocHandlers | null>(null)
+  useIsomorphicLayoutEffect(() => {
+    docHandlers.current = { onMove: onDocPointerMove, onDone: onDocPointerDone }
+  })
 
-    if (!crop) {
-      return undefined
+  useIsomorphicLayoutEffect(() => () => unbindDocMove.current?.(), [])
+
+  // Useful for when programatically setting a new
+  // crop and wanting to show a preview.
+  useIsomorphicLayoutEffect(() => {
+    const cropWasAdded = !prevCrop.current && crop
+    prevCrop.current = crop
+
+    if (onComplete && cropWasAdded) {
+      const { width, height } = getBox()
+      if (width && height) {
+        onComplete(convertToPixelCrop(crop, width, height), convertToPercentCrop(crop, width, height))
+      }
     }
+  })
 
-    return {
-      top: `${crop.y}${crop.unit}`,
-      left: `${crop.x}${crop.unit}`,
-      width: `${crop.width}${crop.unit}`,
-      height: `${crop.height}${crop.unit}`,
-    }
-  }
+  const componentClasses = cls(
+    'ReactCrop',
+    className,
+    state.cropIsActive && 'ReactCrop--active',
+    disabled && 'ReactCrop--disabled',
+    locked && 'ReactCrop--locked',
+    state.newCropIsBeingDrawn && 'ReactCrop--new-crop',
+    crop && aspect && 'ReactCrop--fixed-aspect',
+    crop && circularCrop && 'ReactCrop--circular-crop',
+    crop && ruleOfThirds && 'ReactCrop--rule-of-thirds',
+    !isDragging && crop && !crop.width && !crop.height && 'ReactCrop--invisible-crop',
+    circularCrop && 'ReactCrop--no-animate'
+  )
 
-  private dragCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
-    return {
-      ...crop,
-      x: clamp(point.x, 0, box.width - crop.width),
-      y: clamp(point.y, 0, box.height - crop.height),
-    }
-  }
-
-  private resizeCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
-    const { evData } = this
-    const { aspect, minWidth, minHeight, maxWidth, maxHeight } = this.props
-
-    return resizeCropFromAnchor({ x: evData.anchorX, y: evData.anchorY }, point, evData.ord, crop, box.width, box.height, {
-      aspect,
-      minWidth,
-      minHeight,
-      maxWidth,
-      maxHeight,
-    })
-  }
-
-  private renderCropSelection() {
-    const {
-      ariaLabels = ReactCrop.defaultProps.ariaLabels,
-      disabled,
-      locked,
-      renderSelectionAddon,
-      ruleOfThirds,
-      crop,
-    } = this.props
-    const style = this.getCropStyle()
-
-    if (!crop) {
-      return undefined
-    }
-
-    return (
-      <div
-        style={style}
-        className="ReactCrop__crop-selection"
-        onPointerDown={this.onCropPointerDown}
-        aria-label={ariaLabels.cropArea}
-        tabIndex={0}
-        onKeyDown={this.onComponentKeyDown}
-        role="group"
-      >
-        {!disabled && !locked && (
-          <div className="ReactCrop__drag-elements" onFocus={this.onDragFocus}>
-            <div className="ReactCrop__drag-bar ord-n" data-ord="n" />
-            <div className="ReactCrop__drag-bar ord-e" data-ord="e" />
-            <div className="ReactCrop__drag-bar ord-s" data-ord="s" />
-            <div className="ReactCrop__drag-bar ord-w" data-ord="w" />
-
-            <div
-              className="ReactCrop__drag-handle ord-nw"
-              data-ord="nw"
-              tabIndex={0}
-              aria-label={ariaLabels.nwDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 'nw')}
-              role="button"
-            />
-            <div
-              className="ReactCrop__drag-handle ord-n"
-              data-ord="n"
-              tabIndex={0}
-              aria-label={ariaLabels.nDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 'n')}
-              role="button"
-            />
-            <div
-              className="ReactCrop__drag-handle ord-ne"
-              data-ord="ne"
-              tabIndex={0}
-              aria-label={ariaLabels.neDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 'ne')}
-              role="button"
-            />
-            <div
-              className="ReactCrop__drag-handle ord-e"
-              data-ord="e"
-              tabIndex={0}
-              aria-label={ariaLabels.eDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 'e')}
-              role="button"
-            />
-            <div
-              className="ReactCrop__drag-handle ord-se"
-              data-ord="se"
-              tabIndex={0}
-              aria-label={ariaLabels.seDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 'se')}
-              role="button"
-            />
-            <div
-              className="ReactCrop__drag-handle ord-s"
-              data-ord="s"
-              tabIndex={0}
-              aria-label={ariaLabels.sDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 's')}
-              role="button"
-            />
-            <div
-              className="ReactCrop__drag-handle ord-sw"
-              data-ord="sw"
-              tabIndex={0}
-              aria-label={ariaLabels.swDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 'sw')}
-              role="button"
-            />
-            <div
-              className="ReactCrop__drag-handle ord-w"
-              data-ord="w"
-              tabIndex={0}
-              aria-label={ariaLabels.wDragHandle}
-              onKeyDown={e => this.onHandlerKeyDown(e, 'w')}
-              role="button"
-            />
-          </div>
-        )}
-        {renderSelectionAddon && (
-          <div className="ReactCrop__selection-addon" onPointerDown={e => e.stopPropagation()}>
-            {renderSelectionAddon(this.state)}
-          </div>
-        )}
-        {ruleOfThirds && (
-          <>
-            <div className="ReactCrop__rule-of-thirds-hz" />
-            <div className="ReactCrop__rule-of-thirds-vt" />
-          </>
-        )}
+  return (
+    <div ref={componentRef} className={componentClasses} style={style}>
+      <div ref={mediaRef} className="ReactCrop__child-wrapper" onPointerDown={onComponentPointerDown}>
+        {children}
       </div>
-    )
-  }
+      {crop ? (
+        <svg className="ReactCrop__crop-mask" width="100%" height="100%">
+          <defs>
+            <mask id={`hole-${instanceId}`}>
+              <rect width="100%" height="100%" fill="white" />
+              {circularCrop ? (
+                <ellipse
+                  cx={`${crop.x + crop.width / 2}${crop.unit}`}
+                  cy={`${crop.y + crop.height / 2}${crop.unit}`}
+                  rx={`${crop.width / 2}${crop.unit}`}
+                  ry={`${crop.height / 2}${crop.unit}`}
+                  fill="black"
+                />
+              ) : (
+                <rect
+                  x={`${crop.x}${crop.unit}`}
+                  y={`${crop.y}${crop.unit}`}
+                  width={`${crop.width}${crop.unit}`}
+                  height={`${crop.height}${crop.unit}`}
+                  fill="black"
+                />
+              )}
+            </mask>
+          </defs>
+          <rect fill="black" fillOpacity={0.5} width="100%" height="100%" mask={`url(#hole-${instanceId})`} />
+        </svg>
+      ) : undefined}
+      {crop && (
+        <div
+          style={{
+            top: `${crop.y}${crop.unit}`,
+            left: `${crop.x}${crop.unit}`,
+            width: `${crop.width}${crop.unit}`,
+            height: `${crop.height}${crop.unit}`,
+          }}
+          className="ReactCrop__crop-selection"
+          onPointerDown={onCropPointerDown}
+          aria-label={ariaLabels.cropArea}
+          tabIndex={0}
+          onKeyDown={onComponentKeyDown}
+          role="group"
+        >
+          {!disabled && !locked && (
+            <div className="ReactCrop__drag-elements" onFocus={onDragFocus}>
+              <div className="ReactCrop__drag-bar ord-n" data-ord="n" />
+              <div className="ReactCrop__drag-bar ord-e" data-ord="e" />
+              <div className="ReactCrop__drag-bar ord-s" data-ord="s" />
+              <div className="ReactCrop__drag-bar ord-w" data-ord="w" />
 
-  private makePixelCrop(box: Rectangle) {
-    const crop = { ...defaultCrop, ...(this.props.crop || {}) }
-    return convertToPixelCrop(crop, box.width, box.height)
-  }
-
-  render() {
-    const { aspect, children, circularCrop, className, crop, disabled, locked, style, ruleOfThirds } = this.props
-    const { cropIsActive, newCropIsBeingDrawn } = this.state
-    const cropSelection = crop ? this.renderCropSelection() : null
-
-    const componentClasses = cls(
-      'ReactCrop',
-      className,
-      cropIsActive && 'ReactCrop--active',
-      disabled && 'ReactCrop--disabled',
-      locked && 'ReactCrop--locked',
-      newCropIsBeingDrawn && 'ReactCrop--new-crop',
-      crop && aspect && 'ReactCrop--fixed-aspect',
-      crop && circularCrop && 'ReactCrop--circular-crop',
-      crop && ruleOfThirds && 'ReactCrop--rule-of-thirds',
-      !this.dragStarted && crop && !crop.width && !crop.height && 'ReactCrop--invisible-crop',
-      circularCrop && 'ReactCrop--no-animate'
-    )
-
-    return (
-      <div ref={this.componentRef} className={componentClasses} style={style}>
-        <div ref={this.mediaRef} className="ReactCrop__child-wrapper" onPointerDown={this.onComponentPointerDown}>
-          {children}
+              <div
+                className="ReactCrop__drag-handle ord-nw"
+                data-ord="nw"
+                tabIndex={0}
+                aria-label={ariaLabels.nwDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 'nw')}
+                role="button"
+              />
+              <div
+                className="ReactCrop__drag-handle ord-n"
+                data-ord="n"
+                tabIndex={0}
+                aria-label={ariaLabels.nDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 'n')}
+                role="button"
+              />
+              <div
+                className="ReactCrop__drag-handle ord-ne"
+                data-ord="ne"
+                tabIndex={0}
+                aria-label={ariaLabels.neDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 'ne')}
+                role="button"
+              />
+              <div
+                className="ReactCrop__drag-handle ord-e"
+                data-ord="e"
+                tabIndex={0}
+                aria-label={ariaLabels.eDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 'e')}
+                role="button"
+              />
+              <div
+                className="ReactCrop__drag-handle ord-se"
+                data-ord="se"
+                tabIndex={0}
+                aria-label={ariaLabels.seDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 'se')}
+                role="button"
+              />
+              <div
+                className="ReactCrop__drag-handle ord-s"
+                data-ord="s"
+                tabIndex={0}
+                aria-label={ariaLabels.sDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 's')}
+                role="button"
+              />
+              <div
+                className="ReactCrop__drag-handle ord-sw"
+                data-ord="sw"
+                tabIndex={0}
+                aria-label={ariaLabels.swDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 'sw')}
+                role="button"
+              />
+              <div
+                className="ReactCrop__drag-handle ord-w"
+                data-ord="w"
+                tabIndex={0}
+                aria-label={ariaLabels.wDragHandle}
+                onKeyDown={e => onHandlerKeyDown(e, 'w')}
+                role="button"
+              />
+            </div>
+          )}
+          {renderSelectionAddon && (
+            <div className="ReactCrop__selection-addon" onPointerDown={e => e.stopPropagation()}>
+              {renderSelectionAddon(state)}
+            </div>
+          )}
+          {ruleOfThirds && (
+            <>
+              <div className="ReactCrop__rule-of-thirds-hz" />
+              <div className="ReactCrop__rule-of-thirds-vt" />
+            </>
+          )}
         </div>
-        {crop ? (
-          <svg className="ReactCrop__crop-mask" width="100%" height="100%">
-            <defs>
-              <mask id={`hole-${this.instanceId}`}>
-                <rect width="100%" height="100%" fill="white" />
-                {circularCrop ? (
-                  <ellipse
-                    cx={`${crop.x + crop.width / 2}${crop.unit}`}
-                    cy={`${crop.y + crop.height / 2}${crop.unit}`}
-                    rx={`${crop.width / 2}${crop.unit}`}
-                    ry={`${crop.height / 2}${crop.unit}`}
-                    fill="black"
-                  />
-                ) : (
-                  <rect
-                    x={`${crop.x}${crop.unit}`}
-                    y={`${crop.y}${crop.unit}`}
-                    width={`${crop.width}${crop.unit}`}
-                    height={`${crop.height}${crop.unit}`}
-                    fill="black"
-                  />
-                )}
-              </mask>
-            </defs>
-            <rect fill="black" fillOpacity={0.5} width="100%" height="100%" mask={`url(#hole-${this.instanceId})`} />
-          </svg>
-        ) : undefined}
-        {cropSelection}
-      </div>
-    )
-  }
+      )}
+    </div>
+  )
 }
+
+ReactCropComponent.displayName = 'ReactCrop'
+
+export const ReactCrop = Object.assign(memo(ReactCropComponent), {
+  nudgeStep: 1,
+  nudgeStepMedium: 10,
+  nudgeStepLarge: 100,
+})

@@ -62,6 +62,17 @@ describe('nudgeCropHandle', () => {
     expect(nudgeCropHandle(crop, 'ArrowDown', 1, 'se', 1)).toEqual({ x: 41, y: 61 })
     expect(nudgeCropHandle(crop, 'ArrowLeft', 1, 'nw', 1)).toEqual({ x: 9, y: 20 })
   })
+
+  it.each<[Ords, string, number]>([
+    ['nw', 'ArrowUp', -10],
+    ['ne', 'ArrowUp', 10],
+    ['se', 'ArrowDown', 10],
+    ['sw', 'ArrowDown', -10],
+    ['nw', 'ArrowDown', 10],
+    ['se', 'ArrowUp', -10],
+  ])('moves an aspect corner by the step size: %s %s', (ord, key, dx) => {
+    expect(nudgeCropHandle(crop, key, 10, ord, 1).x - getCropHandle(crop, ord).x).toBe(dx)
+  })
 })
 
 describe('resizeCropFromAnchor', () => {
