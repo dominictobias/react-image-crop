@@ -45,6 +45,45 @@ function rect(x: number, y: number, width: number, height: number): PixelCrop {
 // Converts crop coords to client coords.
 const at = (x: number, y: number) => ({ clientX: BOX.x + x, clientY: BOX.y + y })
 
+describe.each([0.5, 2])('ReactCrop with zoom %s', zoom => {
+  beforeEach(() => {
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue({
+      x: BOX.x * zoom,
+      y: BOX.y * zoom,
+      width: BOX.width * zoom,
+      height: BOX.height * zoom,
+      left: BOX.x * zoom,
+      top: BOX.y * zoom,
+      right: (BOX.x + BOX.width) * zoom,
+      bottom: (BOX.y + BOX.height) * zoom,
+      toJSON: () => ({}),
+    })
+  })
+
+  const scaledAt = (x: number, y: number) => ({ clientX: (BOX.x + x) * zoom, clientY: (BOX.y + y) * zoom })
+
+  it('draws a crop in layout pixels', () => {
+    const { container, lastCrop } = setup({ zoom, crop: undefined })
+    fireEvent.pointerDown(container.querySelector('.ReactCrop__child-wrapper')!, scaledAt(100, 50))
+    expect(lastCrop()).toEqual(rect(100, 50, 0, 0))
+  })
+
+  it('resizes with the pointer offset in layout pixels', () => {
+    const { handle, lastCrop } = setup({ zoom })
+    fireEvent.pointerDown(handle('se'), scaledAt(103, 62))
+    fireEvent.pointerMove(document, scaledAt(153, 82))
+    expect(lastCrop()).toEqual(rect(40, 20, 110, 60))
+  })
+
+  it('moves and clamps the crop in layout pixels', () => {
+    const { container, lastCrop } = setup({ zoom })
+    const selection = container.querySelector('.ReactCrop__crop-selection')!
+    fireEvent.pointerDown(selection, scaledAt(50, 30))
+    fireEvent.pointerMove(document, scaledAt(-5000, 5000))
+    expect(lastCrop()).toEqual(rect(0, 60, 60, 40))
+  })
+})
+
 describe('ReactCrop pointer resizing', () => {
   it('resizes from the opposite corner', () => {
     const { handle, lastCrop } = setup()

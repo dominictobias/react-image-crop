@@ -175,6 +175,10 @@ A string of classes to add to the main `ReactCrop` element.
 
 Inline styles object to be passed to the image wrapper element.
 
+**`zoom?: number`**
+
+The uniform visual scale applied by the crop's container. For example, pass `zoom={0.5}` when an ancestor applies `transform: scale(0.5)`. Pointer positions, crop results, and size limits use the unscaled layout pixels. The default is `1`.
+
 **`onComplete?: (crop: PixelCrop, percentCrop: PercentCrop) => void`**
 
 A callback which happens after a resize, drag, or nudge. Passes the current crop state object.

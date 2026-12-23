@@ -103,6 +103,8 @@ export interface ReactCropProps {
   ruleOfThirds?: boolean
   /** Inline styles object to be passed to the `ReactCrop` element. */
   style?: React.CSSProperties
+  /** Uniform visual scale of the container, used to keep crop coordinates in layout pixels. Defaults to 1. */
+  zoom?: number
 }
 
 export interface ReactCropState {
@@ -160,7 +162,9 @@ function ReactCropComponent({
   renderSelectionAddon,
   ruleOfThirds,
   style,
+  zoom = 1,
 }: ReactCropProps) {
+  const parentZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
   const [state, setState] = useState<ReactCropState>({ cropIsActive: false, newCropIsBeingDrawn: false })
   const [isDragging, setIsDragging] = useState(false)
   const [instanceId] = useState(() => `rc-${instanceCount++}`)
@@ -184,7 +188,7 @@ function ReactCropComponent({
       return { x: 0, y: 0, width: 0, height: 0 }
     }
     const { x, y, width, height } = el.getBoundingClientRect()
-    return { x, y, width, height }
+    return { x: x / parentZoom, y: y / parentZoom, width: width / parentZoom, height: height / parentZoom }
   }
 
   const bindDocMove = () => {
@@ -237,8 +241,8 @@ function ReactCropComponent({
     gesture.current.evData = {
       anchorX: anchor.x,
       anchorY: anchor.y,
-      offsetX: e.clientX - box.x - dragPoint.x,
-      offsetY: e.clientY - box.y - dragPoint.y,
+      offsetX: e.clientX / parentZoom - box.x - dragPoint.x,
+      offsetY: e.clientY / parentZoom - box.y - dragPoint.y,
       isResize: Boolean(ord),
       ord,
     }
@@ -262,8 +266,8 @@ function ReactCropComponent({
     // Focus for detecting keypress.
     ;(componentRef.current as HTMLDivElement).focus({ preventScroll: true })
 
-    const cropX = e.clientX - box.x
-    const cropY = e.clientY - box.y
+    const cropX = e.clientX / parentZoom - box.x
+    const cropY = e.clientY / parentZoom - box.y
     const nextCrop: PixelCrop = {
       unit: 'px',
       x: cropX,
@@ -307,8 +311,8 @@ function ReactCropComponent({
 
     const { evData } = gesture.current
     const point = {
-      x: e.clientX - box.x - evData.offsetX,
-      y: e.clientY - box.y - evData.offsetY,
+      x: e.clientX / parentZoom - box.x - evData.offsetX,
+      y: e.clientY / parentZoom - box.y - evData.offsetY,
     }
     const currentCrop = convertToPixelCrop({ ...defaultCrop, ...crop }, box.width, box.height)
     const nextCrop = evData.isResize
