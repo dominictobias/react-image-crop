@@ -260,6 +260,8 @@ See the [CodeSandbox Demo](https://codesandbox.io/s/react-image-crop-demo-with-r
 
 You might find that some images are rotated incorrectly. Unfortunately this is a browser wide issue not related to this library. You need to fix your image before passing it in.
 
+Try a full-image crop with [these eight EXIF test JPEGs](https://purejsimage.com/exif-orientation-test/#compare). In the demo, click **Toggle aspect off** before choosing a file, then drag from one corner to the opposite corner. Check the preview and any crop your app saves. The sun should be at the top left and the boat at the bottom right. Tag 2 catches a flipped image even when the dimensions are correct.
+
 You can use the following library to load images, which will correct the rotation for you: https://github.com/blueimp/JavaScript-Load-Image/
 
 You can read an issue on this subject here: https://github.com/dominictobias/react-image-crop/issues/181
