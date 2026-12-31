@@ -175,6 +175,10 @@ A string of classes to add to the main `ReactCrop` element.
 
 Inline styles object to be passed to the image wrapper element.
 
+**`getCropStatusText?: (crop: Crop) => string`**
+
+After a keyboard move, resize, or completed pointer drag, a screen-reader status reports the crop's width, height and position in the units used by your `crop` prop. It doesn't report every pointer movement. Provide a formatter to localize the announcement, or return an empty string if your app already has its own live status.
+
 **`onComplete?: (crop: PixelCrop, percentCrop: PercentCrop) => void`**
 
 A callback which happens after a resize, drag, or nudge. Passes the current crop state object.

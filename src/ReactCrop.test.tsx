@@ -202,6 +202,78 @@ describe('ReactCrop re-rendering', () => {
     )
   }
 
+  it('exposes the accepted crop position and size without moving keyboard focus', () => {
+    const { getByRole, container } = render(<Controlled />)
+    const status = getByRole('status')
+    const selection = getByRole('group')
+    expect(status.textContent).toBe('')
+
+    selection.focus()
+    fireEvent.keyDown(selection, { key: 'ArrowRight' })
+    expect(status.textContent).toBe(
+      'Crop: 60 pixels wide, 40 pixels high, 41 pixels from the left, 20 pixels from the top.'
+    )
+    expect(document.activeElement).toBe(selection)
+
+    // Focusing a handle scrolls the wrapper back into view; jsdom has no scrollTo.
+    container.querySelector<HTMLElement>('.ReactCrop')!.scrollTo = vi.fn()
+    const handle = container.querySelector<HTMLElement>('.ReactCrop__drag-handle.ord-e')!
+    handle.focus()
+    fireEvent.keyDown(handle, { key: 'ArrowRight', shiftKey: true })
+    expect(status.textContent).toBe(
+      'Crop: 70 pixels wide, 40 pixels high, 41 pixels from the left, 20 pixels from the top.'
+    )
+    expect(document.activeElement).toBe(handle)
+  })
+
+  it('does not announce a controlled change the consumer rejected', () => {
+    const { getByRole, onChange } = setup()
+    fireEvent.keyDown(getByRole('group'), { key: 'ArrowRight' })
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(getByRole('status').textContent).toBe('')
+  })
+
+  it('uses the controlled percentage crop for a percentage-based consumer', () => {
+    function PercentConsumer() {
+      const [crop, setCrop] = useState<ReactCropProps['crop']>({ unit: '%', x: 20, y: 20, width: 30, height: 40 })
+      return <ReactCrop crop={crop} onChange={(_, percentCrop) => setCrop(percentCrop)} />
+    }
+    const { getByRole } = render(<PercentConsumer />)
+    fireEvent.keyDown(getByRole('group'), { key: 'ArrowRight' })
+    expect(getByRole('status').textContent).toBe(
+      'Crop: 30 percent wide, 40 percent high, 20.5 percent from the left, 20 percent from the top.'
+    )
+  })
+
+  it('waits until a pointer gesture finishes and does not announce a cancelled gesture', () => {
+    const { getByRole, container } = render(<Controlled />)
+    const status = getByRole('status')
+    const handle = container.querySelector('.ReactCrop__drag-handle.ord-se')!
+    fireEvent.pointerDown(handle, at(100, 60))
+    fireEvent.pointerMove(document, at(120, 70))
+    fireEvent.pointerMove(document, at(145, 80))
+    expect(status.textContent).toBe('')
+    fireEvent.pointerUp(document, at(145, 80))
+    expect(status.textContent).toBe(
+      'Crop: 105 pixels wide, 60 pixels high, 40 pixels from the left, 20 pixels from the top.'
+    )
+
+    fireEvent.pointerDown(handle, at(145, 80))
+    fireEvent.pointerMove(document, at(160, 85))
+    fireEvent.pointerCancel(document, at(160, 85))
+    expect(status.textContent).toBe('')
+  })
+
+  it('accepts a localized status formatter and stays silent for addon keys', () => {
+    const { getByRole } = render(
+      <Controlled getCropStatusText={crop => `Largeur : ${crop.width}`} renderSelectionAddon={() => <input />} />
+    )
+    fireEvent.keyDown(getByRole('textbox'), { key: 'ArrowRight' })
+    expect(getByRole('status').textContent).toBe('')
+    fireEvent.keyDown(getByRole('group'), { key: 'ArrowRight' })
+    expect(getByRole('status').textContent).toBe('Largeur : 60')
+  })
+
   it('uses the latest crop and callbacks during a drag', () => {
     const staleComplete = vi.fn()
     const onComplete = vi.fn()

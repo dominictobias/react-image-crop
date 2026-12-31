@@ -45,6 +45,15 @@ $doubleAntWidth: 10px * 2;
     cursor: inherit;
   }
 
+  &__status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   &__child-wrapper {
     overflow: hidden;
     max-height: inherit;
