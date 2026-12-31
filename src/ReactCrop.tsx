@@ -64,6 +64,8 @@ export interface ReactCropProps {
     swDragHandle: string
     wDragHandle: string
   }
+  /** Formats the live status after a crop adjustment. Return an empty string to silence it. */
+  getCropStatusText?: (crop: Crop) => string
   /** The aspect ratio of the crop, e.g. `1` for a square or `16 / 9` for landscape. */
   aspect?: number
   /** Classes to pass to the `ReactCrop` element. */
@@ -122,6 +124,14 @@ const DEFAULT_ARIA_LABELS: NonNullable<ReactCropProps['ariaLabels']> = {
   wDragHandle: 'Use the up and down arrow keys to move the west drag handle to change the crop selection area',
 }
 
+function defaultCropStatusText({ width, height, x, y, unit }: Crop) {
+  const value = (n: number) => {
+    const rounded = Math.round(n * 100) / 100
+    return unit === '%' ? `${rounded} percent` : `${rounded} pixel${rounded === 1 ? '' : 's'}`
+  }
+  return `Crop: ${value(width)} wide, ${value(height)} high, ${value(x)} from the left, ${value(y)} from the top.`
+}
+
 function getNudgeStep(e: React.KeyboardEvent) {
   const ctrlCmdPressed = navigator.platform.match('Mac') ? e.metaKey : e.ctrlKey
   return ctrlCmdPressed
@@ -141,6 +151,7 @@ function dragCrop(box: Rectangle, point: Point, crop: PixelCrop): PixelCrop {
 
 function ReactCropComponent({
   ariaLabels = DEFAULT_ARIA_LABELS,
+  getCropStatusText = defaultCropStatusText,
   aspect,
   children,
   circularCrop,
@@ -162,6 +173,8 @@ function ReactCropComponent({
   style,
 }: ReactCropProps) {
   const [state, setState] = useState<ReactCropState>({ cropIsActive: false, newCropIsBeingDrawn: false })
+  // Match the controlled value, not an adjustment the consumer may have declined.
+  const [announcedCrop, setAnnouncedCrop] = useState<{ px: PixelCrop; '%': PercentCrop }>()
   const [isDragging, setIsDragging] = useState(false)
   const [instanceId] = useState(() => `rc-${instanceCount++}`)
 
@@ -191,6 +204,9 @@ function ReactCropComponent({
     if (unbindDocMove.current) {
       return
     }
+
+    // Moving the pointer can change the selection many times. Announce only on release.
+    setAnnouncedCrop(undefined)
 
     // The crop may be rendered into another document, e.g. an iframe or popup.
     const doc = (componentRef.current as HTMLDivElement).ownerDocument
@@ -341,11 +357,16 @@ function ReactCropComponent({
     }
 
     if (gesture.current.mouseDownOnCrop) {
+      const pixelCrop = convertToPixelCrop(crop, box.width, box.height)
+      const percentCrop = convertToPercentCrop(crop, box.width, box.height)
+      if (e.type === 'pointerup' && gesture.current.dragStarted) {
+        setAnnouncedCrop({ px: pixelCrop, '%': percentCrop })
+      }
       gesture.current.mouseDownOnCrop = false
       gesture.current.dragStarted = false
 
       onDragEnd?.(e)
-      onComplete?.(convertToPixelCrop(crop, box.width, box.height), convertToPercentCrop(crop, box.width, box.height))
+      onComplete?.(pixelCrop, percentCrop)
 
       setIsDragging(false)
       setState({ cropIsActive: false, newCropIsBeingDrawn: false })
@@ -366,7 +387,8 @@ function ReactCropComponent({
     }
 
     const box = getBox()
-    const nextCrop = convertToPixelCrop({ ...defaultCrop, ...crop }, box.width, box.height)
+    const previous = convertToPixelCrop(crop, box.width, box.height)
+    const nextCrop = { ...previous }
     const nudgeStep = getNudgeStep(e)
 
     if (keyCode === 'ArrowLeft') {
@@ -389,12 +411,11 @@ function ReactCropComponent({
       nextCrop.x = clamp(nextCrop.x, 0, box.width - nextCrop.width)
       nextCrop.y = clamp(nextCrop.y, 0, box.height - nextCrop.height)
 
-      const pixelCrop = convertToPixelCrop(nextCrop, box.width, box.height)
       const percentCrop = convertToPercentCrop(nextCrop, box.width, box.height)
-
-      onChange(pixelCrop, percentCrop)
+      if (!areCropsEqual(previous, nextCrop)) setAnnouncedCrop({ px: nextCrop, '%': percentCrop })
+      onChange(nextCrop, percentCrop)
       if (onComplete) {
-        onComplete(pixelCrop, percentCrop)
+        onComplete(nextCrop, percentCrop)
       }
     }
   }
@@ -429,6 +450,7 @@ function ReactCropComponent({
 
     if (!areCropsEqual(pixelCrop, nextCrop)) {
       const percentCrop = convertToPercentCrop(nextCrop, box.width, box.height)
+      setAnnouncedCrop({ px: nextCrop, '%': percentCrop })
       onChange(nextCrop, percentCrop)
 
       if (onComplete) {
@@ -482,6 +504,9 @@ function ReactCropComponent({
 
   return (
     <div ref={componentRef} className={componentClasses} style={style}>
+      <span className="ReactCrop__status" role="status" aria-atomic="true">
+        {crop && announcedCrop && areCropsEqual(crop, announcedCrop[crop.unit]) ? getCropStatusText(crop) : ''}
+      </span>
       <div ref={mediaRef} className="ReactCrop__child-wrapper" onPointerDown={onComponentPointerDown}>
         {children}
       </div>
