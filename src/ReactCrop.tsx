@@ -28,6 +28,7 @@ interface EVData {
 }
 
 interface Gesture {
+  pointerId: number | null
   mouseDownOnCrop: boolean
   dragStarted: boolean
   evData: EVData
@@ -171,6 +172,7 @@ function ReactCropComponent({
   const prevCrop = useRef(crop)
   // Kept in a ref as several pointer events can fire before a re-render.
   const gesture = useRef<Gesture>({
+    pointerId: null,
     mouseDownOnCrop: false,
     dragStarted: false,
     evData: { anchorX: 0, anchorY: 0, offsetX: 0, offsetY: 0, isResize: true },
@@ -212,7 +214,7 @@ function ReactCropComponent({
   const onCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = getBox()
 
-    if (!crop) {
+    if (!crop || gesture.current.pointerId !== null) {
       return
     }
 
@@ -243,6 +245,7 @@ function ReactCropComponent({
       ord,
     }
 
+    gesture.current.pointerId = e.pointerId
     gesture.current.mouseDownOnCrop = true
     setState(prev => ({ ...prev, cropIsActive: true }))
   }
@@ -250,7 +253,7 @@ function ReactCropComponent({
   const onComponentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = getBox()
 
-    if (disabled || locked || (keepSelection && crop)) {
+    if (disabled || locked || (keepSelection && crop) || gesture.current.pointerId !== null) {
       return
     }
 
@@ -280,6 +283,7 @@ function ReactCropComponent({
       isResize: true,
     }
 
+    gesture.current.pointerId = e.pointerId
     gesture.current.mouseDownOnCrop = true
 
     onChange(convertToPixelCrop(nextCrop, box.width, box.height), convertToPercentCrop(nextCrop, box.width, box.height))
@@ -290,7 +294,7 @@ function ReactCropComponent({
   const onDocPointerMove = (e: PointerEvent) => {
     const box = getBox()
 
-    if (disabled || !crop || !gesture.current.mouseDownOnCrop) {
+    if (disabled || !crop || !gesture.current.mouseDownOnCrop || e.pointerId !== gesture.current.pointerId) {
       return
     }
 
@@ -332,6 +336,12 @@ function ReactCropComponent({
   }
 
   const onDocPointerDone = (e: PointerEvent) => {
+    // Only the pointer that began the gesture can end it.
+    if (e.pointerId !== gesture.current.pointerId) {
+      return
+    }
+    gesture.current.pointerId = null
+
     const box = getBox()
 
     unbindDocMove.current?.()
