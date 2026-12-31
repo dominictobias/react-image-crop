@@ -336,19 +336,16 @@ function ReactCropComponent({
 
     unbindDocMove.current?.()
 
-    if (disabled || !crop) {
-      return
-    }
-
     if (gesture.current.mouseDownOnCrop) {
       gesture.current.mouseDownOnCrop = false
       gesture.current.dragStarted = false
-
-      onDragEnd?.(e)
-      onComplete?.(convertToPixelCrop(crop, box.width, box.height), convertToPercentCrop(crop, box.width, box.height))
-
       setIsDragging(false)
       setState({ cropIsActive: false, newCropIsBeingDrawn: false })
+
+      onDragEnd?.(e)
+      if (!disabled && crop) {
+        onComplete?.(convertToPixelCrop(crop, box.width, box.height), convertToPercentCrop(crop, box.width, box.height))
+      }
     }
   }
 
